@@ -8,7 +8,7 @@ A local, single-user practice tracker for LeetCode / NeetCode. It enforces the s
 
 It has no accounts and needs no cloud. Python 3.11+ is the only requirement.
 
-> **Status: build phase 3 of 6.** Built: the Today queue, attempt logging, Browse/search, custom problems, timers for each step, and a Mac app window. Next: progress views and the notes review sheet.
+> **Status: build phase 4 of 6.** Built: the Today queue, attempt logging, Browse/search, custom problems, timers for each step, a Mac app window, progress views and the notes review sheet. Next: weekly mixed sessions, Phase 2 warm-ups and weak-topic suggestions.
 
 ## Run it
 
@@ -54,6 +54,15 @@ The app only listens on 127.0.0.1, so it can't be reached from other machines.
   Change step lengths with `./run.sh set timer_minutes '{"understand": 5, "attempt": 20, "recode": 15}'`.
   Notifications come from macOS's Script Editor; if you don't see them, allow it under System Settings → Notifications.
 - **Browse**: search by title and filter by topic, difficulty, list or status. You can start any problem from here. Those attempts are scheduled the same way as queued ones, and a new problem started here counts toward the day's goal.
+- **Progress**:
+  - Headline numbers: problems done, solved alone on first try, re-solves due, re-solve success rate, and pattern-recognition accuracy from mixed sessions.
+  - Progress bars for each phase (plus the Hard pool) and each list.
+  - A per-topic table: done / total; solved alone vs needed help on the first try; help rate (share of all attempts, re-solves included, not solved alone); and re-solves due. Switch it between your plan, any list, or all problems.
+  - Re-solve success by stage.
+- **Notes**: your latest one-line note per problem, grouped by topic in study order, with complexity and earlier notes.
+  - Search filters as you type.
+  - "Only problems I needed help on" narrows it to your weak spots.
+  - **Print** gives a clean sheet.
 - **Add problem**: saves to `data/problems.custom.json` and adds it to the lists you tick.
 
 **Trying out future dates:** `LCTOOL_TODAY=2026-12-01 LCTOOL_DB=/tmp/try.db ./run.sh` runs the app as if it were that day, against a scratch database.
@@ -106,6 +115,7 @@ lctool/catalog.py    load + validate data files
 lctool/scheduler.py  re-solve rules (pure, tested)
 lctool/plan.py       phases, ordering, Hard pool (pure, tested)
 lctool/today.py      the Today queue + problem status (pure, tested)
+lctool/stats.py      progress numbers + notes review sheet (pure, tested)
 lctool/app.py        Flask routes; templates/ and static/ next to it
 lctool/static/timer.js  the session timers (tested via tests/js/ in macOS's JavaScriptCore)
 lctool/alarms.py     server-side alarms that show macOS notifications when a step ends

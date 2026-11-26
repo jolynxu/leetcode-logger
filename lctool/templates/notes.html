@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Notes{% endblock %}
+{% block content %}
+<div class="notes-head">
+  <div>
+    <h1>Notes review sheet</h1>
+    <p class="muted small">Your latest one-line note for each problem you've done, grouped by topic.</p>
+  </div>
+  <button class="btn noprint" type="button" onclick="window.print()">Print</button>
+</div>
+
+{% if groups %}
+<div class="filters noprint">
+  <input type="search" id="notes-q" placeholder="Search notes, titles, complexity…" autofocus aria-label="Search notes">
+  <label class="small"><input type="checkbox" id="notes-help"> Only problems I needed help on</label>
+  <span class="muted small" id="notes-count">{{ total }} problem{{ 's' if total != 1 }}</span>
+</div>
+<nav class="topic-jump noprint">
+  {% for topic, entries in groups %}<a class="chip" href="#t-{{ loop.index }}">{{ topic }} · {{ entries|length }}</a> {% endfor %}
+</nav>
+
+{% for topic, entries in groups %}
+<section class="note-topic" id="t-{{ loop.index }}">
+  <h2>{{ topic }} <span class="count">{{ entries|length }}</span></h2>
+  <div class="note-list">
+    {% for e in entries %}
+    <article class="note-entry" data-help="{{ '1' if e.first_outcome != 'alone' else '0' }}"
+             data-search="{{ (e.problem.title ~ ' ' ~ e.note ~ ' ' ~ e.older|join(' ') ~ ' ' ~ e.time_complexity ~ ' ' ~ e.space_complexity ~ ' ' ~ topic)|lower }}">
+      <div class="note-top">
+        <a class="note-title" href="{{ url_for('problem', pid=e.problem.id) }}">{{ e.problem.title }}</a>
+        <span class="diff-{{ e.problem.difficulty }} small">{{ e.problem.difficulty }}</span>
+        <span class="small out-{{ e.first_outcome }}">{{ OUTCOME_LABELS[e.first_outcome]|lower }} first try</span>
+        {% if e.attempts > 1 %}<span class="muted small">· {{ e.attempts }} attempts, last {{ OUTCOME_LABELS[e.last_outcome]|lower }}</span>{% endif %}
+      </div>
+      <div class="note-text">{{ e.note or '(no note)' }}</div>
+      {% if e.time_complexity or e.space_complexity %}
+      <div class="muted small">Time {{ e.time_complexity or '–' }} · Space {{ e.space_complexity or '–' }}</div>
+      {% endif %}
+      {% if e.older %}
+      <details class="small"><summary class="muted">Earlier notes ({{ e.older|length }})</summary>
+        <ul>{% for n in e.older %}<li>{{ n }}</li>{% endfor %}</ul>
+      </details>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+<div class="empty" id="notes-none" hidden>No notes match.</div>
+
+<script>
+(() => {
+  const q = document.getElementById("notes-q"), help = document.getElementById("notes-help");
+  const count = document.getElementById("notes-count"), none = document.getElementById("notes-none");
+  const entries = [...document.querySelectorAll(".note-entry")];
+  function apply() {
+    const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const el of entries) {
+      const ok = terms.every((t) => el.dataset.search.includes(t)) && (!help.checked || el.dataset.help === "1");
+      el.hidden = !ok; shown += ok;
+    }
+    for (const sec of document.querySelectorAll(".note-topic")) {
+      sec.hidden = !sec.querySelector(".note-entry:not([hidden])");
+    }
+    count.textContent = `${shown} problem${shown === 1 ? "" : "s"}`;
+    none.hidden = shown > 0;
+  }
+  q.addEventListener("input", apply);
+  help.addEventListener("change", apply);
+})();
+</script>
+{% else %}
+<div class="empty">No notes yet. Each attempt you log adds its one-line note here.</div>
+{% endif %}
+{% endblock %}

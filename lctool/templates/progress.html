@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}Progress{% endblock %}
+{% macro meter(m) -%}
+  {%- set pctv = (100 * m.ratio)|round(1) -%}
+  <div class="meter" role="meter" aria-valuemin="0" aria-valuemax="{{ m.total }}" aria-valuenow="{{ m.done }}"
+       aria-label="{{ m.label }}: {{ m.done }} of {{ m.total }} done" data-tip="{{ m.done }} of {{ m.total }} done ({{ m.ratio|pct }})">
+    <span style="width: {{ pctv }}%"></span>
+  </div>
+{%- endmacro %}
+{% block content %}
+<div class="viz">
+<h1>Progress</h1>
+
+<div class="kpis">
+  <div class="kpi">
+    <div class="kpi-label">Problems done</div>
+    <div class="kpi-value">{{ head.done }}</div>
+    <div class="kpi-sub">of {{ head.total }} {{ scope_label }}</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Solved alone on first try</div>
+    <div class="kpi-value">{{ (head.alone_first / head.done if head.done else None)|pct }}</div>
+    <div class="kpi-sub">{{ head.alone_first }} of {{ head.done }} done</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Re-solves due</div>
+    <div class="kpi-value">{{ rs.due }}</div>
+    <div class="kpi-sub">{{ rs.scheduled }} scheduled · {{ rs.pool }} in interview pool</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Re-solve success</div>
+    <div class="kpi-value">{{ rs.success_rate|pct }}</div>
+    <div class="kpi-sub">{{ rs.successes }} of {{ rs.attempts }} re-solved cold</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Pattern recognition</div>
+    <div class="kpi-value">{{ ps.accuracy|pct }}</div>
+    <div class="kpi-sub">{% if ps.guesses %}{{ ps.correct }} of {{ ps.guesses }} named right in mixed sessions{% else %}from weekly mixed sessions (none yet){% endif %}</div>
+  </div>
+</div>
+
+<div class="grid2">
+  <section>
+    <h2>Study plan <span class="count">{{ plan.name }}</span></h2>
+    <div class="card meters">
+      {% for m in phases %}
+      <div class="meter-row">
+        <div class="meter-name">{{ m.label }}{% if m.note %} <span class="muted small">({{ m.note }})</span>{% endif %}</div>
+        {{ meter(m) }}
+        <div class="meter-fig">{{ m.done }} / {{ m.total }}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  <section>
+    <h2>Lists</h2>
+    <div class="card meters">
+      {% for m in list_meters %}
+      <div class="meter-row">
+        <div class="meter-name">{{ m.label }}</div>
+        {{ meter(m) }}
+        <div class="meter-fig">{{ m.done }} / {{ m.total }}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+
+<h2>By topic
+  <form method="get" class="inline-form">
+    <select name="scope" onchange="this.form.submit()" aria-label="Which problems to count">
+      <option value="plan" {{ 'selected' if scope == 'plan' }}>Active plan</option>
+      {% for l in lists %}<option value="list:{{ l.id }}" {{ 'selected' if scope == 'list:' ~ l.id }}>{{ l.name }}</option>{% endfor %}
+      <option value="all" {{ 'selected' if scope == 'all' }}>All problems</option>
+    </select>
+    <noscript><button class="btn small">Show</button></noscript>
+  </form>
+</h2>
+<div class="legend small">
+  <span><i class="sw sw-alone"></i>Solved alone on first try</span>
+  <span><i class="sw sw-help"></i>Needed help on first try</span>
+</div>
+<table class="topics">
+  <tr>
+    <th>Topic</th><th class="w-meter">Done</th><th class="num"></th>
+    <th class="w-meter">First try</th><th class="num">Alone</th><th class="num">Help</th>
+    <th class="num" title="Share of all attempts, re-solves included, that weren't solved alone">Help rate</th>
+    <th class="num">Due</th>
+  </tr>
+  {% for r in rows %}
+  <tr>
+    <td><a href="{{ url_for('browse', topic=r.topic) }}">{{ r.topic }}</a></td>
+    <td>{{ meter({'label': r.topic, 'done': r.done, 'total': r.total, 'ratio': r.done / r.total}) }}</td>
+    <td class="num">{{ r.done }} / {{ r.total }}</td>
+    <td>
+      {% if r.done %}
+      <div class="split" role="img" aria-label="{{ r.topic }}: {{ r.alone_first }} solved alone, {{ r.helped_first }} needed help on first try">
+        {% if r.alone_first %}<span class="seg-alone" style="flex: {{ r.alone_first }}" data-tip="Solved alone: {{ r.alone_first }}"></span>{% endif %}
+        {% if r.helped_first %}<span class="seg-help" style="flex: {{ r.helped_first }}" data-tip="Needed help: {{ r.helped_first }}"></span>{% endif %}
+      </div>
+      {% else %}<span class="muted small">not started</span>{% endif %}
+    </td>
+    <td class="num">{{ r.alone_first if r.done else '' }}</td>
+    <td class="num">{{ r.helped_first if r.done else '' }}</td>
+    <td class="num">{{ r.help_rate|pct if r.attempts else '' }}</td>
+    <td class="num">{% if r.due %}<a class="st-due" href="{{ url_for('browse', topic=r.topic, status='due') }}">{{ r.due }}</a>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+
+<h2>Re-solves by stage</h2>
+{% if rs.by_step %}
+<table class="narrow">
+  <tr><th>Stage</th><th class="num">Solved cold</th><th class="num">Attempts</th><th class="num">Success</th></tr>
+  {% for label, (ok, n) in rs.by_step|dictsort %}
+  <tr><td>{{ label }}</td><td class="num">{{ ok }}</td><td class="num">{{ n }}</td><td class="num">{{ (ok / n)|pct }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<div class="empty">No re-solves yet. Problems you needed help on come back 2 days later.</div>
+{% endif %}
+</div>
+{% endblock %}

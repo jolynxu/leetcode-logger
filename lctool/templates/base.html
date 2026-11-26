@@ -12,6 +12,8 @@
     <nav>
       <a href="{{ url_for('today_view') }}" class="{{ 'active' if request.endpoint == 'today_view' }}">Today</a>
       <a href="{{ url_for('browse') }}" class="{{ 'active' if request.endpoint == 'browse' }}">Browse</a>
+      <a href="{{ url_for('progress') }}" class="{{ 'active' if request.endpoint == 'progress' }}">Progress</a>
+      <a href="{{ url_for('notes') }}" class="{{ 'active' if request.endpoint == 'notes' }}">Notes</a>
       <a href="{{ url_for('new_problem') }}" class="{{ 'active' if request.endpoint == 'new_problem' }}">Add problem</a>
     </nav>
     <span class="date">{{ today.strftime('%a %b') }} {{ today.day }}</span>

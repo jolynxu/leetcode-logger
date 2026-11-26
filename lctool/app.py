@@ -15,7 +15,8 @@ from flask import Flask, abort, flash, g, jsonify, redirect, render_template, re
 
 from . import alarms as alarms_mod, db, settings
 from .catalog import DEFAULT_DATA_DIR, DIFFICULTIES, add_custom_problem, load_catalog, slug_from_leetcode_url
-from .plan import sort_key, topic_order
+from . import stats
+from .plan import plan_problems, sort_key, topic_order
 from .scheduler import ALONE, HINTS, WATCHED, is_resolve, next_state
 from .today import STATUSES, build_today, problem_status, review_states
 
@@ -123,6 +124,10 @@ def create_app(
             rel = f"in {delta} days" if delta > 0 else f"{-delta} days ago"
         return f"{d.strftime('%a %b')} {d.day} ({rel})"
 
+    @app.template_filter("pct")
+    def pct(x):
+        return "–" if x is None else f"{round(100 * x)}%"
+
     @app.template_filter("mins")
     def mins(sec):
         return "" if sec is None else f"{round(sec / 60)}m"
@@ -190,6 +195,39 @@ def create_app(
             status=problem_status(state, bool(atts), today_fn()),
             source=source, list_names={l.id: l.name for l in cat.lists.values()},
         )
+
+    @app.get("/progress")
+    def progress():
+        cat, plan, today = catalog(), active_plan(), today_fn()
+        attempts = db.attempts_by_problem(conn())
+        intervals = cfg()["intervals_days"]
+        states = review_states(attempts, intervals)
+        done_ids = {pid for pid, a in attempts.items() if a}
+
+        scope = request.args.get("scope", "plan")
+        if scope.startswith("list:") and scope[5:] in cat.lists:
+            scope_problems, scope_label = cat.in_list(scope[5:]), "in " + cat.lists[scope[5:]].name
+        elif scope == "all":
+            scope_problems, scope_label = list(cat.problems.values()), "problems in total"
+        else:
+            scope, scope_problems, scope_label = "plan", plan_problems(plan, cat), "in your plan"
+
+        return render_template(
+            "progress.html", plan=plan, scope=scope, scope_label=scope_label,
+            lists=list(cat.lists.values()),
+            head=stats.headline(scope_problems, attempts),
+            rows=stats.topic_rows(scope_problems, topic_order(plan, cat), attempts, states, today),
+            phases=stats.phase_meters(plan, cat, done_ids),
+            list_meters=stats.list_meters(cat, done_ids),
+            rs=stats.resolve_stats(attempts, intervals, today),
+            ps=stats.pattern_stats(attempts),
+        )
+
+    @app.get("/notes")
+    def notes():
+        cat, plan = catalog(), active_plan()
+        groups = stats.notes_by_topic(cat, plan, db.attempts_by_problem(conn()))
+        return render_template("notes.html", groups=groups, total=sum(len(es) for _, es in groups))
 
     @app.post("/problem/<pid>/attempt")
     def log_attempt(pid):

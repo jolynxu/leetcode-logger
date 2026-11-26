@@ -187,3 +187,31 @@ def test_cross_site_posts_blocked(env):
     r = client.post("/problem/t1-easy/attempt", data={"outcome": "alone", "note": "x", "source": "today"},
                     headers={"Origin": "http://localhost", "Sec-Fetch-Site": "same-origin"})
     assert r.status_code == 302
+
+
+def test_progress_page(env):
+    client, clock, _ = env
+    log(client, "t1-easy", "alone", note="hashmap")
+    log(client, "t1-med", "watched", note="prefix sums")
+    clock.d = D0 + timedelta(days=2)
+    log(client, "t1-med", "alone", note="prefix sums again", source="resolve")
+    html = client.get("/progress").get_data(as_text=True)
+    assert "Problems done" in html and "Re-solve success" in html
+    assert "1 of 1 re-solved cold" in html
+    assert "Phase 1" in html and "Hard pool" in html and "List A" in html
+    assert 'aria-label="T1: 1 solved alone, 1 needed help on first try"' in html
+    # scope switch
+    html = client.get("/progress?scope=list:b").get_data(as_text=True)
+    assert "of 8 in List B" in html
+    assert client.get("/progress?scope=bogus").status_code == 200
+
+
+def test_notes_page(env):
+    client, clock, _ = env
+    assert "No notes yet" in client.get("/notes").get_data(as_text=True)
+    log(client, "t1-med", "watched", note="first idea", time_complexity="O(n)")
+    clock.d = D0 + timedelta(days=2)
+    log(client, "t1-med", "alone", note="sharper idea", source="resolve")
+    html = client.get("/notes").get_data(as_text=True)
+    assert "sharper idea" in html and "Earlier notes (1)" in html and "first idea" in html
+    assert "Time O(n)" in html and 'data-help="1"' in html
