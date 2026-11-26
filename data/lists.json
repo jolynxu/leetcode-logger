@@ -1,0 +1,20 @@
+{
+  "lists": [
+    {
+      "id": "blind75",
+      "name": "Blind 75",
+      "description": "The original Blind 75: the core problems that cover every major pattern."
+    },
+    {
+      "id": "neetcode150",
+      "name": "NeetCode 150",
+      "description": "The Blind 75 plus 75 more problems, grouped by topic on neetcode.io."
+    }
+  ],
+  "_how_to_add_a_list": [
+    "Add an entry above with a new id, e.g. {\"id\": \"my-list\", \"name\": \"My list\", \"description\": \"...\"}.",
+    "Then put problems in it either by adding \"my-list\" to a problem's \"lists\" in problems.json,",
+    "or by giving the list a \"problems\": [\"two-sum\", \"3sum\", ...] array of problem ids here.",
+    "Both ways can be mixed. Progress is tracked per problem, so nothing is lost when lists change."
+  ]
+}

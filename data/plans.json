@@ -1,0 +1,40 @@
+{
+  "plans": [
+    {
+      "id": "blind75-then-neetcode150",
+      "name": "Blind 75, then the rest of the NeetCode 150",
+      "topic_order": [
+        "Arrays & Hashing", "Two Pointers", "Stack", "Sliding Window", "Binary Search",
+        "Linked List", "Trees", "Heap / Priority Queue", "Intervals", "Greedy",
+        "Backtracking", "Graphs", "1-D DP", "Tries", "2-D DP", "Advanced Graphs",
+        "Bit Manipulation", "Math & Geometry"
+      ],
+      "hards": "defer",
+      "hard_priority_topics": ["Sliding Window", "Trees", "Graphs", "Two Pointers"],
+      "phases": [
+        {
+          "id": "phase1",
+          "name": "Phase 1: Blind 75",
+          "include_lists": ["blind75"],
+          "exclude_lists": []
+        },
+        {
+          "id": "phase2",
+          "name": "Phase 2: rest of the NeetCode 150",
+          "include_lists": ["neetcode150"],
+          "exclude_lists": ["blind75"],
+          "warmups_per_topic": 2,
+          "warmup_lists": ["blind75"],
+          "offer_hards": true
+        }
+      ]
+    }
+  ],
+  "_notes": [
+    "hards: \"defer\" leaves Hards out of every phase's daily queue. They go to a Hard pool,",
+    "  offered in phases with \"offer_hards\": true (hard_priority_topics first).",
+    "  \"include\" puts Hards in the normal queue, after a topic's Mediums.",
+    "A phase's problems = in any include_lists AND in none of exclude_lists.",
+    "Topics not named in topic_order still show up, after the listed ones."
+  ]
+}
