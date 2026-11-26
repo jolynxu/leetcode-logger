@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}{{ p.title }}{% endblock %}
+{% block content %}
+<div class="muted small">{{ p.topic }} · <span class="diff-{{ p.difficulty }}">{{ p.difficulty }}</span>
+  {% for l in p.lists|sort %} · {{ list_names.get(l, l) }}{% endfor %}</div>
+<h1>{{ p.title }}</h1>
+<div class="st-{{ status }} small">{{ STATUS_LABELS[status] }}
+  {% if state and state.due %}: due {{ state.due|nice_date }}{% endif %}
+  {% if source == 'resolve' %} · this attempt counts as a re-solve{% endif %}</div>
+
+<div class="links">
+  <a class="btn primary" href="{{ p.leetcode_url }}" target="_blank" rel="noopener">Open on LeetCode</a>
+  {% if p.neetcode_url %}<a class="btn" href="{{ p.neetcode_url }}" target="_blank" rel="noopener">NeetCode</a>{% endif %}
+</div>
+
+<div class="grid2">
+  <div class="card session">
+    <div id="session-idle">
+      <h2 style="margin-top:0">Session</h2>
+      <ol class="steps">
+        <li><strong>Understand</strong> ({{ timer_cfg.minutes.understand }} min): read, work the examples by hand, list edge cases.</li>
+        <li><strong>Attempt</strong> ({{ timer_cfg.minutes.attempt }} min): brute force first, then optimize.</li>
+        <li><strong>Stuck when time's up?</strong> Watch the solution.</li>
+        <li><strong>Re-code from scratch</strong> ({{ timer_cfg.minutes.recode }} min) with the video closed.</li>
+        <li><strong>Note</strong>: one line, pattern + key insight.</li>
+      </ol>
+      <button class="btn primary big" id="btn-start" type="button">Start session</button>
+      <p class="hint">Timers count down for each step and alert you when time's up.
+        {% if timer_cfg.native %}You'll get a macOS notification even if this window is in the background.{% else %}Keep this tab open for the alert.{% endif %}
+        Space pauses and resumes.</p>
+    </div>
+
+    <div id="session-live" hidden>
+      <div class="step-head">
+        <span id="step-label"></span>
+        <button class="linkbtn" id="btn-reset" type="button">Reset</button>
+      </div>
+      <p class="hint" id="step-hint"></p>
+      <div id="clock-wrap">
+        <div class="clock" id="clock">0:00</div>
+        <span class="chip" id="paused-tag" hidden>paused</span>
+        <div class="progress"><span id="bar"></span></div>
+      </div>
+      <div class="timeup" id="timeup" hidden></div>
+      <div class="links" id="video-links" hidden>
+        {% for v in timer_cfg.videoLinks %}<a class="btn" href="{{ v.url }}" target="_blank" rel="noopener">{{ v.label }}</a>{% endfor %}
+      </div>
+      <div class="controls">
+        <button class="btn" id="btn-pause" type="button">Pause</button>
+        <button class="btn" id="btn-extend" type="button">+5 min</button>
+        <button class="btn primary" id="btn-understood" type="button">Start attempt →</button>
+        <button class="btn primary" id="btn-solved" type="button">Solved it →</button>
+        <button class="btn" id="btn-stuck" type="button">Stuck: watch solution →</button>
+        <button class="btn primary" id="btn-watched" type="button">Done watching: re-code →</button>
+        <button class="btn primary" id="btn-recoded" type="button">Done →</button>
+      </div>
+      <p class="muted small" id="summary"></p>
+    </div>
+  </div>
+
+  <form class="card" id="log-form" method="post" action="{{ url_for('log_attempt', pid=p.id) }}">
+    <h2 style="margin-top:0">Log this attempt</h2>
+    <input type="hidden" name="source" value="{{ source }}">
+    <input type="hidden" name="started_at" value="">
+    <fieldset>
+      <legend>Outcome</legend>
+      <div class="radios">
+        {% for key, label in OUTCOME_LABELS.items() %}
+          <label><input type="radio" name="outcome" value="{{ key }}" required>{{ label }}</label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Minutes per step <span class="muted small">(filled in by the timers; editable)</span></legend>
+      <div class="mins">
+        {% for k in ['understand', 'attempt', 'video', 'recode'] %}
+          <label>{{ k|title }}<input type="number" name="{{ k }}_min" min="0" step="any" inputmode="decimal"></label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <fieldset>
+      <label class="lbl" for="note">One-line note</label>
+      <input class="full" id="note" name="note" required maxlength="300"
+             placeholder="{{ p.title }}: pattern, key insight">
+      <div class="hint">e.g. "Two Sum: hashmap of seen values, check complement before inserting"</div>
+    </fieldset>
+    <fieldset class="mins" style="grid-template-columns: 1fr 1fr">
+      <label>Time complexity<input name="time_complexity" placeholder="O(n)"></label>
+      <label>Space complexity<input name="space_complexity" placeholder="O(n)"></label>
+    </fieldset>
+    <button class="btn primary" type="submit">Save attempt</button>
+  </form>
+</div>
+
+<h2>History <span class="count">{{ atts|length }} attempt{{ 's' if atts|length != 1 }}</span></h2>
+{% if atts %}
+<table>
+  <tr><th>Date</th><th>Outcome</th><th>Understand</th><th>Attempt</th><th>Video</th><th>Re-code</th><th>Note</th><th>Complexity</th></tr>
+  {% for a in atts %}
+  <tr>
+    <td>{{ a.practice_date.isoformat() }}</td>
+    <td class="out-{{ a.outcome }}">{{ OUTCOME_LABELS[a.outcome] }}</td>
+    <td>{{ a.understand_sec|mins }}</td><td>{{ a.attempt_sec|mins }}</td>
+    <td>{{ a.video_sec|mins }}</td><td>{{ a.recode_sec|mins }}</td>
+    <td>{{ a.note }}</td>
+    <td class="small">{{ a.time_complexity }}{{ ' / ' if a.time_complexity and a.space_complexity }}{{ a.space_complexity }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<div class="empty">No attempts yet.</div>
+{% endif %}
+<script type="application/json" id="session-config">{{ timer_cfg|tojson }}</script>
+<script src="{{ url_for('static', filename='timer.js') }}"></script>
+{% endblock %}

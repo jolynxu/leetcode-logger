@@ -1,0 +1,318 @@
+"""Flask web app. Thin layer: routes gather data and call the pure modules.
+
+The data files are re-read on every request, so edits to data/*.json show up
+on refresh without restarting.
+"""
+from __future__ import annotations
+
+import os
+from collections import Counter
+from datetime import date, datetime
+from pathlib import Path
+from urllib.parse import quote_plus
+
+from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, url_for
+
+from . import alarms as alarms_mod, db, settings
+from .catalog import DEFAULT_DATA_DIR, DIFFICULTIES, add_custom_problem, load_catalog, slug_from_leetcode_url
+from .plan import sort_key, topic_order
+from .scheduler import ALONE, HINTS, WATCHED, is_resolve, next_state
+from .today import STATUSES, build_today, problem_status, review_states
+
+OUTCOME_LABELS = {ALONE: "Solved alone", HINTS: "Solved with hints", WATCHED: "Watched solution"}
+STATUS_LABELS = {"new": "New", "due": "Re-solve due", "scheduled": "Re-solve scheduled",
+                 "pool": "Interview pool", "solved": "Solved alone"}
+PHASE_FIELDS = ("understand", "attempt", "video", "recode")
+
+
+def current_date() -> date:
+    """Today's local date. Set LCTOOL_TODAY=YYYY-MM-DD to pretend it's another day (for testing)."""
+    override = os.environ.get("LCTOOL_TODAY")
+    return date.fromisoformat(override) if override else date.today()
+
+
+def create_app(
+    data_dir: Path | str | None = None,
+    db_path: Path | str | None = None,
+    today_fn=current_date,
+    alarms: alarms_mod.Alarms | None = None,
+    native_notify: bool | None = None,
+) -> Flask:
+    app = Flask(__name__)
+    alarms = alarms or alarms_mod.Alarms()
+    native = alarms_mod.native_supported() if native_notify is None else native_notify
+    app.config.update(
+        SECRET_KEY="local-only",  # used only to sign flash messages; app binds to 127.0.0.1
+        DATA_DIR=Path(data_dir or DEFAULT_DATA_DIR),
+        DB_PATH=db_path,
+    )
+
+    # ---- per-request helpers ---------------------------------------------
+    def conn():
+        if "conn" not in g:
+            g.conn = db.connect(app.config["DB_PATH"])
+        return g.conn
+
+    @app.teardown_appcontext
+    def _close(_exc):
+        c = g.pop("conn", None)
+        if c is not None:
+            c.close()
+
+    def catalog():
+        if "catalog" not in g:
+            g.catalog = load_catalog(app.config["DATA_DIR"])
+        return g.catalog
+
+    def cfg():
+        if "cfg" not in g:
+            g.cfg = settings.load(conn())
+        return g.cfg
+
+    def active_plan():
+        cat = catalog()
+        return cat.plans.get(cfg()["active_plan"]) or next(iter(cat.plans.values()))
+
+    @app.before_request
+    def _same_origin_posts_only():
+        """Block cross-site POSTs, so a web page you visit can't log attempts or fire alarms here."""
+        if request.method != "POST":
+            return None
+        if request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+            abort(403)
+        origin = request.headers.get("Origin")
+        if origin and origin != "null" and origin.rstrip("/") != request.host_url.rstrip("/"):
+            abort(403)
+        return None
+
+    @app.before_request
+    def _check_data():
+        if request.endpoint in ("static", "healthz") or request.path.startswith("/api/"):
+            return None
+        cat = catalog()
+        if cat.errors:
+            return render_template("data_errors.html", errors=cat.errors), 500
+        return None
+
+    @app.context_processor
+    def _globals():
+        return {
+            "OUTCOME_LABELS": OUTCOME_LABELS,
+            "STATUS_LABELS": STATUS_LABELS,
+            "today": today_fn(),
+        }
+
+    @app.template_filter("video_links")
+    def video_links(p):
+        """Solution video: video_url if set, else the NeetCode page (has the video) + a YouTube search."""
+        links = []
+        if p.video_url:
+            links.append(("Solution video", p.video_url))
+        if p.neetcode_url:
+            links.append(("NeetCode page (video)", p.neetcode_url))
+        links.append(("YouTube search", "https://www.youtube.com/results?search_query=" + quote_plus(f"neetcode {p.title}")))
+        return links
+
+    @app.template_filter("nice_date")
+    def nice_date(d):
+        if d is None:
+            return ""
+        delta = (d - today_fn()).days
+        rel = {0: "today", 1: "tomorrow", -1: "yesterday"}.get(delta)
+        if rel is None:
+            rel = f"in {delta} days" if delta > 0 else f"{-delta} days ago"
+        return f"{d.strftime('%a %b')} {d.day} ({rel})"
+
+    @app.template_filter("mins")
+    def mins(sec):
+        return "" if sec is None else f"{round(sec / 60)}m"
+
+    # ---- pages -------------------------------------------------------------
+    @app.get("/")
+    def today_view():
+        cat, plan = catalog(), active_plan()
+        q = build_today(cat, plan, db.attempts_by_problem(conn()), cfg(), today_fn())
+        return render_template("today.html", q=q, plan=plan, cfg=cfg())
+
+    @app.get("/browse")
+    def browse():
+        cat, plan, today = catalog(), active_plan(), today_fn()
+        attempts = db.attempts_by_problem(conn())
+        states = review_states(attempts, cfg()["intervals_days"])
+        f = {k: request.args.get(k, "").strip() for k in ("q", "topic", "difficulty", "list", "status")}
+
+        rows = []
+        for p in sorted(cat.problems.values(), key=sort_key(plan, cat)):
+            atts = attempts.get(p.id, [])
+            status = problem_status(states.get(p.id), bool(atts), today)
+            if f["q"] and f["q"].lower() not in p.title.lower() and f["q"].lower() not in p.id:
+                continue
+            if f["topic"] and p.topic != f["topic"]:
+                continue
+            if f["difficulty"] and p.difficulty != f["difficulty"]:
+                continue
+            if f["list"] and f["list"] not in p.lists:
+                continue
+            if f["status"] and status != f["status"]:
+                continue
+            rows.append({"p": p, "status": status, "state": states.get(p.id),
+                         "last": atts[-1] if atts else None, "n": len(atts)})
+        counts = Counter(r["status"] for r in rows)
+        return render_template(
+            "browse.html", rows=rows, f=f, counts=counts,
+            topics=topic_order(plan, cat), difficulties=DIFFICULTIES,
+            lists=list(cat.lists.values()), statuses=STATUSES,
+        )
+
+    @app.get("/problem/<pid>")
+    def problem(pid):
+        cat = catalog()
+        p = cat.problems.get(pid) or abort(404)
+        atts = db.attempts_by_problem(conn()).get(pid, [])
+        state = review_states({pid: atts}, cfg()["intervals_days"]).get(pid) if atts else None
+        source = request.args.get("source", "browse")
+        if source not in db.SOURCES:
+            source = "browse"
+        if is_resolve(state) and source in ("browse", "today"):
+            source = "resolve"
+        minutes = {**settings.DEFAULTS["timer_minutes"], **(cfg().get("timer_minutes") or {})}
+        timer_cfg = {
+            "pid": p.id,
+            "minutes": minutes,
+            "native": native,
+            "alarmUrl": url_for("api_alarm"),
+            "alarmCancelUrl": url_for("api_alarm_cancel"),
+            "videoLinks": [{"label": label, "url": url} for label, url in video_links(p)],
+            "title": p.title,
+        }
+        return render_template(
+            "problem.html", p=p, atts=list(reversed(atts)), state=state, timer_cfg=timer_cfg,
+            status=problem_status(state, bool(atts), today_fn()),
+            source=source, list_names={l.id: l.name for l in cat.lists.values()},
+        )
+
+    @app.post("/problem/<pid>/attempt")
+    def log_attempt(pid):
+        cat = catalog()
+        p = cat.problems.get(pid) or abort(404)
+        form = request.form
+        outcome = form.get("outcome", "")
+        note = form.get("note", "").strip()
+        errors = []
+        if outcome not in OUTCOME_LABELS:
+            errors.append("Pick an outcome.")
+        if not note:
+            errors.append("Write the one-line note: pattern + key insight.")
+        secs = {}
+        for k in PHASE_FIELDS:
+            raw = form.get(f"{k}_min", "").strip()
+            if raw:
+                try:
+                    secs[k] = max(0, round(float(raw) * 60))
+                except ValueError:
+                    errors.append(f"{k.title()} minutes must be a number.")
+        if errors:
+            for e in errors:
+                flash(e, "error")
+            return redirect(url_for("problem", pid=pid, source=form.get("source", "browse")))
+
+        source = form.get("source", "browse")
+        source = source if source in db.SOURCES else "browse"
+        today = today_fn()
+        intervals = cfg()["intervals_days"]
+        prior = db.attempts_by_problem(conn()).get(pid, [])
+        before = review_states({pid: prior}, intervals).get(pid) if prior else None
+        db.add_attempt(
+            conn(), problem_id=pid, practice_date=today, source=source, outcome=outcome,
+            understand_sec=secs.get("understand"), attempt_sec=secs.get("attempt"),
+            video_sec=secs.get("video"), recode_sec=secs.get("recode"),
+            note=note, time_complexity=form.get("time_complexity", ""),
+            space_complexity=form.get("space_complexity", ""),
+            started_at=form.get("started_at") or None,
+            finished_at=datetime.now().isoformat(timespec="seconds"),
+        )
+        after = next_state(before, outcome, today, intervals)
+        flash(f"Logged {p.title}: {OUTCOME_LABELS[outcome].lower()}. " + _schedule_message(before, after, nice_date), "ok")
+        return redirect(url_for("today_view"))
+
+    @app.route("/problems/new", methods=["GET", "POST"])
+    def new_problem():
+        cat, plan = catalog(), active_plan()
+        form = request.form
+        if request.method == "POST":
+            lc = form.get("leetcode_url", "").strip()
+            pid = form.get("id", "").strip().lower() or slug_from_leetcode_url(lc)
+            topic = form.get("new_topic", "").strip() or form.get("topic", "")
+            raw = {
+                "id": pid, "title": form.get("title", "").strip(), "topic": topic,
+                "difficulty": form.get("difficulty", ""), "leetcode_url": lc,
+                "neetcode_url": form.get("neetcode_url", "").strip(),
+                "video_url": form.get("video_url", "").strip(),
+                "lists": form.getlist("lists"),
+            }
+            if not pid:
+                errors = ["Give a LeetCode URL like https://leetcode.com/problems/two-sum/ (or an id)."]
+            else:
+                errors = add_custom_problem(app.config["DATA_DIR"], raw)
+            if not errors:
+                flash(f"Added {raw['title']}.", "ok")
+                return redirect(url_for("problem", pid=pid))
+            for e in errors:
+                flash(e, "error")
+        return render_template(
+            "new_problem.html", form=form, topics=topic_order(plan, cat),
+            difficulties=DIFFICULTIES, lists=list(cat.lists.values()),
+        )
+
+    @app.get("/healthz")
+    def healthz():
+        return "ok"
+
+    @app.after_request
+    def _tag(resp):
+        resp.headers["X-App"] = "lctool"
+        return resp
+
+    # ---- timer alarms (JSON) --------------------------------------------------
+    @app.post("/api/alarm")
+    def api_alarm():
+        body = request.get_json(silent=True) or {}
+        key, at_ms = str(body.get("key", ""))[:100], body.get("at_ms")
+        if not key or not isinstance(at_ms, (int, float)):
+            return jsonify(ok=False, error="need key and at_ms"), 400
+        if not native:
+            return jsonify(ok=False, native=False)
+        ok = alarms.set(key, at_ms / 1000, str(body.get("title", "Time's up")), str(body.get("body", "")))
+        return jsonify(ok=ok, native=True)
+
+    @app.post("/api/alarm/cancel")
+    def api_alarm_cancel():
+        body = request.get_json(silent=True) or {}
+        alarms.cancel(str(body.get("key", ""))[:100])
+        return jsonify(ok=True)
+
+    app.extensions["lctool_alarms"] = alarms
+    return app
+
+
+def _schedule_message(before, after, fmt) -> str:
+    if after is None:
+        return "Not queued for re-solve." if before is None else ""
+    if after.in_pool:
+        return "Moved to the before-interviews pool." if not (before and before.in_pool) else "Still in the interview pool."
+    if before is not None and after == before:
+        return f"Solved before it was due, so the schedule is unchanged (still due {fmt(after.due)})."
+    if before is not None and after.step == 0 and after.lapses > before.lapses:
+        return f"Re-solve reset to the start: due {fmt(after.due)}."
+    return f"Re-solve due {fmt(after.due)}."
+
+
+def serve(port: int = 5050, open_browser: bool = True) -> None:
+    app = create_app()
+    url = f"http://127.0.0.1:{port}/"
+    if open_browser and not os.environ.get("WERKZEUG_RUN_MAIN"):
+        import threading
+        import webbrowser
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    print(f"lctool running at {url}  (Ctrl+C to stop)")
+    app.run(host="127.0.0.1", port=port, debug=False)

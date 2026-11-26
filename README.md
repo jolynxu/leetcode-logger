@@ -8,17 +8,55 @@ A local, single-user practice tracker for LeetCode / NeetCode. It enforces the s
 
 It has no accounts and needs no cloud. Python 3.11+ is the only requirement.
 
-> **Status: build phase 1 of 6** (data model, seed data, scheduler, tests). The web app comes in phase 2.
+> **Status: build phase 3 of 6.** Built: the Today queue, attempt logging, Browse/search, custom problems, timers for each step, and a Mac app window. Next: progress views and the notes review sheet.
 
 ## Run it
 
+**As a Mac app (recommended):**
+1. Run `./run.sh make-app` once. It builds `~/Applications/lctool.app`.
+2. Open it from Spotlight, or drag it to the Dock. It opens in its own window; closing the window quits it.
+3. If you move the project folder, run `make-app` again. Launch errors go to `~/Library/Logs/lctool.log`.
+
+**In a browser / from the terminal:**
+
 ```bash
+./run.sh           # start the app at http://127.0.0.1:5050 and open your browser (Ctrl+C stops it)
+./run.sh desktop   # same app in its own window, started from the terminal
 ./run.sh check     # validate the data files and print counts per list / topic / phase
 ./run.sh test      # run the unit tests
 ./run.sh set daily_new_goal 2    # change a setting (value is JSON)
 ```
 
-The first run creates `.venv/` and installs Flask and pytest.
+The first run creates `.venv/` and installs Flask and pytest. Options: `./run.sh serve --port 8000 --no-browser`.
+
+The app only listens on 127.0.0.1, so it can't be reached from other machines.
+
+## Using it
+
+- **Today**:
+  - Re-solves that are due, oldest first. At most `resolve_cap` (default 3) a day; the rest roll over.
+  - Then your new problems for the day (`daily_new_goal`, default 3). They come from the next unfinished topic in the active phase, Easy before Medium.
+  - In Phase 2, an optional "Try a Hard".
+- **Problem page**: press **Start session** to run the loop with timers:
+  1. Understand (5 min)
+  2. Attempt (25 min). Then either "Solved it", or "Stuck: watch solution", which opens the video links.
+  3. Watch the solution (stopwatch)
+  4. Re-code from scratch (15 min)
+  5. Note
+
+  Each countdown can be paused (or press Space), extended (+5 min) or ended early. When it runs out you get a macOS notification, even if the window is in the background, and the clock keeps counting overtime, so the real time is recorded. At the end, the minutes are filled into the log form, where you can still edit them. Add:
+  - outcome
+  - the one-line note (required)
+  - complexity (optional)
+
+  Saving tells you when the re-solve is due. A session survives a refresh or closing the window.
+
+  Change step lengths with `./run.sh set timer_minutes '{"understand": 5, "attempt": 20, "recode": 15}'`.
+  Notifications come from macOS's Script Editor; if you don't see them, allow it under System Settings → Notifications.
+- **Browse**: search by title and filter by topic, difficulty, list or status. You can start any problem from here. Those attempts are scheduled the same way as queued ones, and a new problem started here counts toward the day's goal.
+- **Add problem**: saves to `data/problems.custom.json` and adds it to the lists you tick.
+
+**Trying out future dates:** `LCTOOL_TODAY=2026-12-01 LCTOOL_DB=/tmp/try.db ./run.sh` runs the app as if it were that day, against a scratch database.
 
 ## Where data lives
 
@@ -67,6 +105,11 @@ After editing any data file, run `./run.sh check`.
 lctool/catalog.py    load + validate data files
 lctool/scheduler.py  re-solve rules (pure, tested)
 lctool/plan.py       phases, ordering, Hard pool (pure, tested)
+lctool/today.py      the Today queue + problem status (pure, tested)
+lctool/app.py        Flask routes; templates/ and static/ next to it
+lctool/static/timer.js  the session timers (tested via tests/js/ in macOS's JavaScriptCore)
+lctool/alarms.py     server-side alarms that show macOS notifications when a step ends
+lctool/desktop.py    the Mac app window (pywebview); scripts/make-mac-app.sh builds lctool.app
 lctool/db.py         SQLite schema + access
 lctool/settings.py   setting defaults
 tests/               pytest

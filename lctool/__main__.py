@@ -1,5 +1,8 @@
 """Command line: python -m lctool <command>   (or ./run.sh <command>)
 
+  serve [--port N] [--no-browser]   start the web app in your browser (default command)
+  desktop [--port N] open lctool in its own Mac window
+  make-app           build ~/Applications/lctool.app (double-click launcher)
   check              validate the data files and print a summary
   set KEY VALUE      change a setting (VALUE is JSON, e.g. 2, "abc", [1,7])
 """
@@ -72,7 +75,19 @@ def cmd_set(key: str, raw_value: str) -> int:
 
 
 def main(argv: list[str]) -> int:
-    cmd, *args = argv or ["check"]
+    cmd, *args = argv or ["serve"]
+    if cmd == "serve":
+        from .app import serve
+        port = int(args[args.index("--port") + 1]) if "--port" in args else 5050
+        serve(port=port, open_browser="--no-browser" not in args)
+        return 0
+    if cmd == "desktop":
+        from .desktop import PORT, run
+        return run(int(args[args.index("--port") + 1]) if "--port" in args else PORT)
+    if cmd == "make-app":
+        import subprocess
+        from pathlib import Path
+        return subprocess.call([str(Path(__file__).resolve().parent.parent / "scripts" / "make-mac-app.sh")])
     if cmd == "check":
         return cmd_check()
     if cmd == "set" and len(args) == 2:

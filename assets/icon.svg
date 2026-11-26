@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a7bec"/>
+      <stop offset="1" stop-color="#1f4fb8"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <!-- timer ring: track + progress arc -->
+  <circle cx="512" cy="540" r="250" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="56"/>
+  <path d="M512 290 A250 250 0 1 1 285.4 434.3" fill="none" stroke="#ffffff" stroke-width="56" stroke-linecap="round"/>
+  <!-- stopwatch button -->
+  <rect x="472" y="196" width="80" height="56" rx="16" fill="#ffffff"/>
+  <!-- code brackets -->
+  <path d="M455 465 L380 540 L455 615" fill="none" stroke="#ffffff" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M569 465 L644 540 L569 615" fill="none" stroke="#ffffff" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

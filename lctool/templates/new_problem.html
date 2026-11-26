@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Add problem{% endblock %}
+{% block content %}
+<h1>Add a problem</h1>
+<p class="muted small">Saved to <code>data/problems.custom.json</code>. To edit or delete one later, change that file.</p>
+<form class="card" method="post" style="max-width: 640px">
+  <fieldset><label class="lbl" for="title">Title</label>
+    <input class="full" id="title" name="title" required value="{{ form.title }}" placeholder="Jump Game VII"></fieldset>
+  <fieldset><label class="lbl" for="lc">LeetCode URL</label>
+    <input class="full" id="lc" name="leetcode_url" required type="url" value="{{ form.leetcode_url }}"
+           placeholder="https://leetcode.com/problems/jump-game-vii/">
+    <div class="hint">The problem id is taken from this URL.</div></fieldset>
+  <div class="grid2">
+    <fieldset><label class="lbl" for="topic">Topic</label>
+      <select class="full" id="topic" name="topic">
+        {% for t in topics %}<option {{ 'selected' if form.topic == t }}>{{ t }}</option>{% endfor %}
+      </select>
+      <input class="full" name="new_topic" value="{{ form.new_topic }}" placeholder="…or a new topic" style="margin-top:6px"></fieldset>
+    <fieldset><label class="lbl" for="difficulty">Difficulty</label>
+      <select class="full" id="difficulty" name="difficulty">
+        {% for d in difficulties %}<option {{ 'selected' if (form.difficulty or 'Medium') == d }}>{{ d }}</option>{% endfor %}
+      </select></fieldset>
+  </div>
+  <fieldset><legend>Lists</legend>
+    <div class="checks">
+      {% for l in lists %}<label><input type="checkbox" name="lists" value="{{ l.id }}"
+        {{ 'checked' if l.id in form.getlist('lists') }}> {{ l.name }}</label>{% endfor %}
+    </div>
+    <div class="hint">To create a new list, add it to <code>data/lists.json</code>.</div></fieldset>
+  <fieldset><label class="lbl" for="nc">NeetCode URL <span class="muted small">(optional)</span></label>
+    <input class="full" id="nc" name="neetcode_url" type="url" value="{{ form.neetcode_url }}"></fieldset>
+  <fieldset><label class="lbl" for="vid">Solution video URL <span class="muted small">(optional)</span></label>
+    <input class="full" id="vid" name="video_url" type="url" value="{{ form.video_url }}"></fieldset>
+  <button class="btn primary" type="submit">Add problem</button>
+</form>
+{% endblock %}

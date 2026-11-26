@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Data errors · lctool</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body><main>
+<h1>The data files have errors</h1>
+<p class="muted">Fix these in <code>data/</code>, then refresh. Your progress database is untouched.</p>
+<div class="card"><ul>{% for e in errors %}<li><code>{{ e }}</code></li>{% endfor %}</ul></div>
+<p class="muted small">Tip: <code>./run.sh check</code> shows the same list in the terminal.</p>
+</main></body></html>

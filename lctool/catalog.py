@@ -239,3 +239,37 @@ def load_catalog_or_raise(data_dir: Path | str = DEFAULT_DATA_DIR) -> Catalog:
     if cat.errors:
         raise CatalogError(cat.errors)
     return cat
+
+
+def slug_from_leetcode_url(url: str) -> str:
+    """'https://leetcode.com/problems/two-sum/description/' -> 'two-sum' ('' if not found)."""
+    parts = [p for p in url.split("/") if p]
+    if "problems" in parts:
+        i = parts.index("problems")
+        if i + 1 < len(parts):
+            return parts[i + 1].lower()
+    return ""
+
+
+def add_custom_problem(data_dir: Path | str, raw: dict) -> list[str]:
+    """Append a problem to problems.custom.json. Returns errors; writes nothing if there are any."""
+    data_dir = Path(data_dir)
+    path = data_dir / CUSTOM_PROBLEMS_FILE
+    existing = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"problems": []}
+    candidate = {**existing, "problems": [*existing.get("problems", []), raw]}
+
+    errors: list[str] = []
+    if _parse_problem(raw, "new problem", 0, True, errors) is None or errors:
+        return errors
+    current = load_catalog(data_dir)
+    if raw["id"] in current.problems:
+        return [f"A problem with id {raw['id']!r} already exists ({current.problems[raw['id']].title})."]
+    unknown = set(raw.get("lists", [])) - current.lists.keys()
+    if unknown:
+        return [f"Unknown list(s): {', '.join(sorted(unknown))}"]
+
+    lines = ",\n".join("    " + json.dumps(p, ensure_ascii=False) for p in candidate["problems"])
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text('{\n  "problems": [\n' + lines + "\n  ]\n}\n", encoding="utf-8")
+    tmp.replace(path)
+    return []

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One command to run lctool. First run creates .venv and installs dependencies.
-#   ./run.sh            check the data (later phases: start the app)
+#   ./run.sh            start the app at http://127.0.0.1:5050 and open the browser
 #   ./run.sh test       run the unit tests
 #   ./run.sh check      validate data files and print a summary
 #   ./run.sh set K V    change a setting

@@ -1,0 +1,13 @@
+{# one queue row: expects `p`, `kind`, optional `state`, `source` #}
+<div class="card item">
+  <div class="main">
+    <div class="title"><a href="{{ url_for('problem', pid=p.id, source=source) }}">{{ p.title }}</a></div>
+    <div class="meta">
+      <span>{{ p.topic }}</span>
+      <span class="diff-{{ p.difficulty }}">{{ p.difficulty }}</span>
+      {% if state and state.due %}<span>due {{ state.due|nice_date }}</span>{% endif %}
+      {% if state and state.lapses %}<span>{{ state.lapses }} failed re-solve{{ 's' if state.lapses > 1 }}</span>{% endif %}
+    </div>
+  </div>
+  <a class="btn primary" href="{{ url_for('problem', pid=p.id, source=source) }}">Start</a>
+</div>

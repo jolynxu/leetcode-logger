@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Browse{% endblock %}
+{% block content %}
+<h1>Browse problems</h1>
+<p class="muted small">Start any problem directly. It's logged and scheduled for re-solves the same way as queued ones.</p>
+<form class="filters" method="get">
+  <input type="search" name="q" value="{{ f.q }}" placeholder="Search title…" autofocus>
+  <select name="topic"><option value="">All topics</option>
+    {% for t in topics %}<option {{ 'selected' if f.topic == t }}>{{ t }}</option>{% endfor %}</select>
+  <select name="difficulty"><option value="">All difficulties</option>
+    {% for d in difficulties %}<option {{ 'selected' if f.difficulty == d }}>{{ d }}</option>{% endfor %}</select>
+  <select name="list"><option value="">All lists</option>
+    {% for l in lists %}<option value="{{ l.id }}" {{ 'selected' if f.list == l.id }}>{{ l.name }}</option>{% endfor %}</select>
+  <select name="status"><option value="">Any status</option>
+    {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if f.status == s }}>{{ STATUS_LABELS[s] }}</option>{% endfor %}</select>
+  <button class="btn" type="submit">Filter</button>
+  {% if f.values()|select|list %}<a class="btn" href="{{ url_for('browse') }}">Clear</a>{% endif %}
+</form>
+<p class="muted small">{{ rows|length }} problem{{ 's' if rows|length != 1 }}
+  {% for s in statuses if counts[s] %} · {{ counts[s] }} {{ STATUS_LABELS[s]|lower }}{% endfor %}</p>
+<table>
+  <tr><th>Problem</th><th>Topic</th><th>Difficulty</th><th>Status</th><th class="num">Tries</th><th></th></tr>
+  {% for r in rows %}
+  <tr>
+    <td><a href="{{ url_for('problem', pid=r.p.id) }}">{{ r.p.title }}</a>
+      {% for l in r.p.lists|sort %}<span class="chip">{{ l }}</span> {% endfor %}
+      {% if r.p.custom %}<span class="chip">custom</span>{% endif %}</td>
+    <td>{{ r.p.topic }}</td>
+    <td class="diff-{{ r.p.difficulty }}">{{ r.p.difficulty }}</td>
+    <td class="st-{{ r.status }}">{{ STATUS_LABELS[r.status] }}{% if r.status == 'scheduled' %}<div class="muted small">{{ r.state.due|nice_date }}</div>{% endif %}</td>
+    <td class="num">{{ r.n or '' }}</td>
+    <td><a class="btn small" href="{{ url_for('problem', pid=r.p.id, source='browse') }}">Start</a></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">No problems match.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

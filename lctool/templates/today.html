@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Today{% endblock %}
+{% block content %}
+<div class="card phasebox">
+  <div class="grow">
+    <div class="muted small">{{ plan.name }}</div>
+    <h1>{{ q.phase.phase.name }}</h1>
+    <div class="progress"><span style="width: {{ (100 * q.phase.done / q.phase.total) if q.phase.total else 100 }}%"></span></div>
+    <div class="muted small">{{ q.phase.done }} / {{ q.phase.total }} done in this phase
+      {% if q.topic %} · current topic: <strong>{{ q.topic }}</strong>{% endif %}</div>
+  </div>
+</div>
+
+<h2>Re-solves due <span class="count">{{ q.resolves|length }}{% if q.resolves_done_today %} · {{ q.resolves_done_today }} done today{% endif %}</span></h2>
+{% if q.resolves %}
+  <div class="cards">
+    {% for it in q.resolves %}{% with p=it.problem, state=it.state, source='resolve' %}{% include "_item.html" %}{% endwith %}{% endfor %}
+  </div>
+{% else %}
+  <div class="empty">No re-solves due{{ ' (cap reached for today)' if q.resolves_overflow }}.</div>
+{% endif %}
+{% if q.resolves_overflow %}
+  <p class="muted small">{{ q.resolves_overflow }} more due, rolling over to tomorrow (daily cap {{ cfg.resolve_cap }}).</p>
+{% endif %}
+
+<h2>New problems <span class="count">{{ q.new_done_today }} / {{ cfg.daily_new_goal }} today</span></h2>
+{% if q.new %}
+  <div class="cards">
+    {% for it in q.new %}{% with p=it.problem, state=None, source='today' %}{% include "_item.html" %}{% endwith %}{% endfor %}
+  </div>
+{% elif q.plan_complete %}
+  <div class="empty">Every phase of this plan is done. Keep up the re-solves, or pick a problem from Browse.</div>
+{% else %}
+  <div class="empty">Daily goal reached. Nice work. Extra practice: <a href="{{ url_for('browse', status='new') }}">browse new problems</a>.</div>
+{% endif %}
+
+{% if q.hard_offer %}
+  <h2>Try a Hard <span class="count">optional</span></h2>
+  <div class="cards">
+    {% with p=q.hard_offer.problem, state=None, source='hard' %}{% include "_item.html" %}{% endwith %}
+  </div>
+{% endif %}
+
+{% if q.done_today %}
+  <h2>Done today <span class="count">{{ q.done_today|length }}</span></h2>
+  <table>
+    <tr><th>Problem</th><th>Outcome</th><th>Note</th></tr>
+    {% for p, a in q.done_today %}
+      <tr>
+        <td><a href="{{ url_for('problem', pid=p.id) }}">{{ p.title }}</a></td>
+        <td class="out-{{ a.outcome }}">{{ OUTCOME_LABELS[a.outcome] }}</td>
+        <td>{{ a.note }}</td>
+      </tr>
+    {% endfor %}
+  </table>
+{% endif %}
+{% endblock %}
