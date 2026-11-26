@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Mixed session{% endblock %}
+{% block content %}
+<div class="muted small">Weekly mixed session · started {{ session.created_on|nice_date }}</div>
+<h1>Mixed session</h1>
+<p class="muted">Problems from topics you've already covered, in random order. The topic stays hidden until you've logged
+  your attempt. Before coding, name the pattern you think applies.</p>
+
+<div class="cards">
+  {% for it in items %}
+  <div class="card item mixed-item">
+    <div class="main">
+      {% if it.a %}
+        <div class="title"><a href="{{ url_for('problem', pid=it.p.id) }}">{{ it.n }}. {{ it.p.title }}</a></div>
+        <div class="reveal">
+          <span>Filed under <strong>{{ it.p.topic }}</strong></span>
+          <span class="muted">· you said <strong>{{ it.a.predicted_pattern or '–' }}</strong></span>
+          {% if it.a.pattern_correct %}<span class="verdict-yes">✓ right</span>{% else %}<span class="verdict-no">✗ not quite</span>{% endif %}
+          <span class="muted">· {{ OUTCOME_LABELS[it.a.outcome]|lower }}</span>
+          <form method="post" action="{{ url_for('mixed_grade', sid=session.id, aid=it.a.id) }}">
+            <input type="hidden" name="correct" value="{{ '0' if it.a.pattern_correct else '1' }}">
+            <button class="linkbtn" type="submit" title="Patterns overlap: e.g. a two-pointer idea can solve a problem filed under Arrays & Hashing">
+              {{ 'mark as wrong' if it.a.pattern_correct else 'my pattern was right too' }}</button>
+          </form>
+        </div>
+      {% else %}
+        <div class="title">{{ it.n }}. {{ it.p.title }}</div>
+        <div class="meta"><span>Topic hidden</span><span class="diff-{{ it.p.difficulty }}">{{ it.p.difficulty }}</span></div>
+      {% endif %}
+    </div>
+    {% if not it.a and not session.closed %}
+      <a class="btn primary" href="{{ url_for('problem', pid=it.p.id, source='mixed', mixed=session.id) }}">Start</a>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+{% if complete %}
+  <div class="card" style="margin-top:16px">
+    <strong>{% if session.closed and graded < items|length %}Session closed.{% else %}Session complete.{% endif %}</strong>
+    {% if graded %} You named the pattern right on {{ right }} of {{ graded }}.{% endif %}
+    <a href="{{ url_for('today_view') }}">Back to Today</a> · <a href="{{ url_for('progress') }}">Pattern accuracy on Progress</a>
+  </div>
+{% else %}
+  <form method="post" action="{{ url_for('mixed_skip', sid=session.id) }}" style="margin-top:16px"
+        onsubmit="return confirm('Skip the remaining problems in this session?')">
+    <button class="linkbtn" type="submit">Skip the rest of this session</button>
+  </form>
+{% endif %}
+{% endblock %}

@@ -47,6 +47,7 @@ class Phase:
     warmups_per_topic: int = 0
     warmup_lists: tuple[str, ...] = ()
     offer_hards: bool = False
+    weak_topic_suggestions: bool = False
 
 
 @dataclass(frozen=True)
@@ -150,6 +151,7 @@ def _parse_plan(raw: dict, where: str, errors: list[str]) -> Plan | None:
             warmups_per_topic=int(ph.get("warmups_per_topic", 0)),
             warmup_lists=tuple(ph.get("warmup_lists", [])),
             offer_hards=bool(ph.get("offer_hards", False)),
+            weak_topic_suggestions=bool(ph.get("weak_topic_suggestions", False)),
         ))
     if len({p.id for p in phases}) != len(phases):
         errors.append(f"{where} ({raw['id']}): phase ids must be unique")

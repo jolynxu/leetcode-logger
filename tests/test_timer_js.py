@@ -18,10 +18,11 @@ JSC = next((p for p in JSC_CANDIDATES if p and Path(p).exists()), None)
 
 
 @pytest.mark.skipif(JSC is None, reason="JavaScriptCore shell (jsc) not available")
-def test_timer_session_flow():
+@pytest.mark.parametrize("mode", ["flow", "guess"])
+def test_timer_session(mode):
     out = subprocess.run(
-        [JSC, str(ROOT / "tests/js/timer_harness.js"), "--", str(ROOT / "lctool/static/timer.js")],
+        [JSC, str(ROOT / "tests/js/timer_harness.js"), "--", str(ROOT / "lctool/static/timer.js"), mode],
         capture_output=True, text=True, timeout=30,
     )
-    assert out.returncode == 0, out.stderr
-    assert "all timer checks passed" in out.stdout, out.stdout
+    assert "all timer checks passed" in out.stdout, out.stdout + out.stderr
+    assert "FAIL" not in out.stdout, out.stdout

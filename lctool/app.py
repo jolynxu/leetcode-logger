@@ -6,6 +6,7 @@ on refresh without restarting.
 from __future__ import annotations
 
 import os
+import random
 from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
@@ -15,7 +16,7 @@ from flask import Flask, abort, flash, g, jsonify, redirect, render_template, re
 
 from . import alarms as alarms_mod, db, settings
 from .catalog import DEFAULT_DATA_DIR, DIFFICULTIES, add_custom_problem, load_catalog, slug_from_leetcode_url
-from . import stats
+from . import mixed, stats
 from .plan import plan_problems, sort_key, topic_order
 from .scheduler import ALONE, HINTS, WATCHED, is_resolve, next_state
 from .today import STATUSES, build_today, problem_status, review_states
@@ -133,11 +134,73 @@ def create_app(
         return "" if sec is None else f"{round(sec / 60)}m"
 
     # ---- pages -------------------------------------------------------------
+    def mixed_context(attempts, phase_index):
+        cat, plan, today = catalog(), active_plan(), today_fn()
+        done_ids = {pid for pid, a in attempts.items() if a}
+        covered = mixed.covered_topics(plan, cat, done_ids, phase_index)
+        cands = mixed.candidates(plan, cat, done_ids, covered)
+        st = mixed.status(db.all_mixed_sessions(conn()), attempts, today,
+                          int(cfg()["mixed_start_week"]), len(cands))
+        return st, cands
+
     @app.get("/")
     def today_view():
         cat, plan = catalog(), active_plan()
-        q = build_today(cat, plan, db.attempts_by_problem(conn()), cfg(), today_fn())
-        return render_template("today.html", q=q, plan=plan, cfg=cfg())
+        attempts = db.attempts_by_problem(conn())
+        q = build_today(cat, plan, attempts, cfg(), today_fn())
+        ms, _ = mixed_context(attempts, q.phase.index)
+        return render_template("today.html", q=q, plan=plan, cfg=cfg(), ms=ms)
+
+    @app.post("/focus")
+    def set_focus():
+        topic = request.form.get("topic", "").strip() or None
+        settings.save(conn(), "focus_topic", topic)
+        flash(f"Next topic: {topic}." if topic else "Back to the plan's topic order.", "ok")
+        return redirect(url_for("today_view"))
+
+    # ---- weekly mixed sessions ---------------------------------------------
+    @app.post("/mixed/new")
+    def mixed_new():
+        attempts = db.attempts_by_problem(conn())
+        q = build_today(catalog(), active_plan(), attempts, cfg(), today_fn())
+        st, cands = mixed_context(attempts, q.phase.index)
+        if st.state == mixed.IN_PROGRESS:
+            return redirect(url_for("mixed_view", sid=st.session.id))
+        chosen = mixed.pick(cands, int(cfg()["mixed_problem_count"]), random.Random())
+        if not chosen:
+            flash("No unsolved problems in the topics you've covered yet.", "error")
+            return redirect(url_for("today_view"))
+        sid = db.create_mixed_session(conn(), today_fn(), [p.id for p in chosen])
+        return redirect(url_for("mixed_view", sid=sid))
+
+    @app.get("/mixed/<int:sid>")
+    def mixed_view(sid):
+        cat = catalog()
+        session = db.get_mixed_session(conn(), sid) or abort(404)
+        attempts = db.attempts_by_problem(conn())
+        items = []
+        for i, pid in enumerate(session.problem_ids, start=1):
+            p = cat.problems.get(pid)
+            if p is None:
+                continue
+            mine = [a for a in attempts.get(pid, []) if a.mixed_session_id == sid]
+            items.append({"n": i, "p": p, "a": mine[-1] if mine else None})
+        graded = [it["a"] for it in items if it["a"] and it["a"].pattern_correct is not None]
+        return render_template("mixed.html", session=session, items=items,
+                               complete=mixed.is_complete(session, attempts),
+                               right=sum(a.pattern_correct for a in graded), graded=len(graded))
+
+    @app.post("/mixed/<int:sid>/skip")
+    def mixed_skip(sid):
+        db.get_mixed_session(conn(), sid) or abort(404)
+        db.close_mixed_session(conn(), sid)
+        flash("Mixed session closed. The skipped problems stay in your plan.", "ok")
+        return redirect(url_for("today_view"))
+
+    @app.post("/mixed/<int:sid>/grade/<int:aid>")
+    def mixed_grade(sid, aid):
+        db.set_pattern_correct(conn(), aid, request.form.get("correct") == "1")
+        return redirect(url_for("mixed_view", sid=sid))
 
     @app.get("/browse")
     def browse():
@@ -178,6 +241,14 @@ def create_app(
         source = request.args.get("source", "browse")
         if source not in db.SOURCES:
             source = "browse"
+        mixed_id, hide_topic = None, False
+        if source == "mixed":
+            session = db.get_mixed_session(conn(), request.args.get("mixed", type=int) or 0)
+            if session and pid in session.problem_ids:
+                mixed_id = session.id
+                hide_topic = not any(a.mixed_session_id == mixed_id for a in atts)
+            else:
+                source = "browse"
         if is_resolve(state) and source in ("browse", "today"):
             source = "resolve"
         minutes = {**settings.DEFAULTS["timer_minutes"], **(cfg().get("timer_minutes") or {})}
@@ -189,9 +260,11 @@ def create_app(
             "alarmCancelUrl": url_for("api_alarm_cancel"),
             "videoLinks": [{"label": label, "url": url} for label, url in video_links(p)],
             "title": p.title,
+            "requireGuess": hide_topic,
         }
         return render_template(
             "problem.html", p=p, atts=list(reversed(atts)), state=state, timer_cfg=timer_cfg,
+            mixed_id=mixed_id, hide_topic=hide_topic, guess_options=topic_order(active_plan(), cat),
             status=problem_status(state, bool(atts), today_fn()),
             source=source, list_names={l.id: l.name for l in cat.lists.values()},
         )
@@ -249,13 +322,24 @@ def create_app(
                     secs[k] = max(0, round(float(raw) * 60))
                 except ValueError:
                     errors.append(f"{k.title()} minutes must be a number.")
+        source = form.get("source", "browse")
+        source = source if source in db.SOURCES else "browse"
+        mixed_id = guess = correct = None
+        if source == "mixed":
+            session = db.get_mixed_session(conn(), form.get("mixed_session_id", type=int) or 0)
+            if not session or pid not in session.problem_ids:
+                source = "browse"
+            else:
+                mixed_id = session.id
+                guess = form.get("predicted_pattern", "").strip()
+                if not guess:
+                    errors.append("Name the pattern you think applies (before you start coding).")
+                correct = guess == p.topic
         if errors:
             for e in errors:
                 flash(e, "error")
-            return redirect(url_for("problem", pid=pid, source=form.get("source", "browse")))
+            return redirect(url_for("problem", pid=pid, source=source, mixed=mixed_id))
 
-        source = form.get("source", "browse")
-        source = source if source in db.SOURCES else "browse"
         today = today_fn()
         intervals = cfg()["intervals_days"]
         prior = db.attempts_by_problem(conn()).get(pid, [])
@@ -268,9 +352,14 @@ def create_app(
             space_complexity=form.get("space_complexity", ""),
             started_at=form.get("started_at") or None,
             finished_at=datetime.now().isoformat(timespec="seconds"),
+            mixed_session_id=mixed_id, predicted_pattern=guess, pattern_correct=correct,
         )
         after = next_state(before, outcome, today, intervals)
         flash(f"Logged {p.title}: {OUTCOME_LABELS[outcome].lower()}. " + _schedule_message(before, after, nice_date), "ok")
+        if mixed_id:
+            verdict = "you got it" if correct else f"you said {guess}"
+            flash(f"Pattern: filed under {p.topic}, {verdict}.", "ok" if correct else "error")
+            return redirect(url_for("mixed_view", sid=mixed_id))
         return redirect(url_for("today_view"))
 
     @app.route("/problems/new", methods=["GET", "POST"])

@@ -108,12 +108,23 @@
   }
 
   // ---- actions ---------------------------------------------------------------
+  const guessEl = () => document.getElementById("pattern-guess");
   function start() {
+    if (CFG.requireGuess) {
+      const g = guessEl();
+      if (g && !g.value) {
+        const hint = $("guess-hint");
+        if (hint) hint.hidden = false;
+        g.focus();
+        return;
+      }
+    }
     unlockAudio();
     if (!CFG.native && "Notification" in window && Notification.permission === "default") {
       Notification.requestPermission();
     }
     S = fresh();
+    if (CFG.requireGuess && guessEl()) S.guess = guessEl().value;
     run(S.steps.understand);
     commit();
   }
@@ -179,6 +190,11 @@
     show("session-live", !!S);
     if (!S) return;
     const info = STEP[S.step], st = cur();
+    if (S.guess) {
+      const g = guessEl(), shown = $("guess-shown");
+      if (g && !g.value) g.value = S.guess;   // restore after a refresh
+      if (shown) shown.textContent = S.guess;
+    }
     $("step-label").textContent = `Step ${info.n} of 5 · ${info.label}`;
     $("step-hint").textContent = info.hint;
 

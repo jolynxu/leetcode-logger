@@ -23,7 +23,21 @@
   <p class="muted small">{{ q.resolves_overflow }} more due, rolling over to tomorrow (daily cap {{ cfg.resolve_cap }}).</p>
 {% endif %}
 
-<h2>New problems <span class="count">{{ q.new_done_today }} / {{ cfg.daily_new_goal }} today</span></h2>
+{% if q.warmups %}
+  <h2>Warm-ups <span class="count">re-solve these before starting each topic's new problems</span></h2>
+  <div class="cards">
+    {% for it in q.warmups %}{% with p=it.problem, state=None, source='warmup' %}{% include "_item.html" %}{% endwith %}{% endfor %}
+  </div>
+{% endif %}
+
+<h2>New problems <span class="count">{{ q.new_done_today }} / {{ cfg.daily_new_goal }} today</span>
+  {% if q.focus_topic %}
+  <form method="post" action="{{ url_for('set_focus') }}" class="inline-form">
+    <span class="chip">focus: {{ q.focus_topic }}</span>
+    <button class="linkbtn" type="submit">back to plan order</button>
+  </form>
+  {% endif %}
+</h2>
 {% if q.new %}
   <div class="cards">
     {% for it in q.new %}{% with p=it.problem, state=None, source='today' %}{% include "_item.html" %}{% endwith %}{% endfor %}
@@ -34,11 +48,55 @@
   <div class="empty">Daily goal reached. Nice work. Extra practice: <a href="{{ url_for('browse', status='new') }}">browse new problems</a>.</div>
 {% endif %}
 
+{% if q.weak_topics %}
+  <h2>Weakest topics <span class="count">by how often you needed help</span></h2>
+  <div class="card weak">
+    {% for r in q.weak_topics %}
+    <div class="weak-row">
+      <div class="weak-name"><strong>{{ r.topic }}</strong>
+        <span class="muted small">{{ r.help_attempts }} of {{ r.attempts }} attempts needed help · {{ r.total - r.done }} left</span></div>
+      <div class="weak-rate">{{ r.help_rate|pct }}</div>
+      {% if q.focus_topic == r.topic %}
+        <span class="chip">current focus</span>
+      {% else %}
+        <form method="post" action="{{ url_for('set_focus') }}">
+          <input type="hidden" name="topic" value="{{ r.topic }}">
+          <button class="btn small" type="submit">Focus next</button>
+        </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+    <p class="hint">Focusing moves that topic's problems to the front of your new problems. Nothing changes until you pick.</p>
+  </div>
+{% endif %}
+
+{% if ms.state == 'due' %}
+  <h2>Weekly mixed session <span class="count">week {{ ms.week }}</span></h2>
+  <div class="card item">
+    <div class="main">
+      <div class="title">{{ cfg.mixed_problem_count }} unsolved problems from topics you've covered</div>
+      <div class="meta">Random order, topics hidden. Name the pattern before you code; you'll see the topic after you log it.</div>
+    </div>
+    <form method="post" action="{{ url_for('mixed_new') }}"><button class="btn primary" type="submit">Start mixed session</button></form>
+  </div>
+{% elif ms.state == 'in_progress' %}
+  <h2>Weekly mixed session <span class="count">in progress</span></h2>
+  <div class="card item">
+    <div class="main"><div class="title">Pick up where you left off</div>
+      <div class="meta">{{ ms.session.problem_ids|length }} problems, topics hidden</div></div>
+    <a class="btn primary" href="{{ url_for('mixed_view', sid=ms.session.id) }}">Continue</a>
+  </div>
+{% endif %}
+
 {% if q.hard_offer %}
   <h2>Try a Hard <span class="count">optional</span></h2>
   <div class="cards">
     {% with p=q.hard_offer.problem, state=None, source='hard' %}{% include "_item.html" %}{% endwith %}
   </div>
+{% endif %}
+
+{% if ms.state == 'not_yet' %}
+  <p class="muted small">Weekly mixed sessions start in week {{ ms.start_week }}. This is week {{ ms.week }}.</p>
 {% endif %}
 
 {% if q.done_today %}

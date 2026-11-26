@@ -8,7 +8,7 @@ A local, single-user practice tracker for LeetCode / NeetCode. It enforces the s
 
 It has no accounts and needs no cloud. Python 3.11+ is the only requirement.
 
-> **Status: build phase 4 of 6.** Built: the Today queue, attempt logging, Browse/search, custom problems, timers for each step, a Mac app window, progress views and the notes review sheet. Next: weekly mixed sessions, Phase 2 warm-ups and weak-topic suggestions.
+> **Status: build phase 5 of 6.** Everything in the study method is built. Next: polish (streaks, export/backup, a Settings page).
 
 ## Run it
 
@@ -36,7 +36,16 @@ The app only listens on 127.0.0.1, so it can't be reached from other machines.
 - **Today**:
   - Re-solves that are due, oldest first. At most `resolve_cap` (default 3) a day; the rest roll over.
   - Then your new problems for the day (`daily_new_goal`, default 3). They come from the next unfinished topic in the active phase, Easy before Medium.
-  - In Phase 2, an optional "Try a Hard".
+  - In Phase 2:
+    - **Warm-ups**: before a topic's new problems, re-solves of Blind 75 problems from that topic, the ones you needed help on most first. The current topic gets 2; any other topic today's new problems spill into gets 1.
+    - **Weakest topics**: the three with the highest help rate that still have problems left. **Focus next** moves a topic's problems to the front; nothing reorders until you pick.
+    - An optional **Try a Hard**.
+  - **Weekly mixed session**, from week 3 (counted from your first attempt; `mixed_start_week`):
+    - 2–3 problems you haven't attempted (`mixed_problem_count`, default 3), from topics you've finished in the current phase, in random order, with the topic hidden.
+    - Before you start the timer, pick the pattern you think applies. It's graded against the problem's topic and revealed after you log the attempt.
+    - Patterns overlap, so you can mark your own guess right or wrong. Accuracy shows on Progress.
+    - One session per calendar week. An unfinished session is offered again until you finish it or skip the rest.
+    - Mixed problems don't count toward the daily new goal, but their re-solves are scheduled as usual.
 - **Problem page**: press **Start session** to run the loop with timers:
   1. Understand (5 min)
   2. Attempt (25 min). Then either "Solved it", or "Stuck: watch solution", which opens the video links.
@@ -116,6 +125,7 @@ lctool/scheduler.py  re-solve rules (pure, tested)
 lctool/plan.py       phases, ordering, Hard pool (pure, tested)
 lctool/today.py      the Today queue + problem status (pure, tested)
 lctool/stats.py      progress numbers + notes review sheet (pure, tested)
+lctool/mixed.py      weekly mixed sessions: when, which problems (pure, tested)
 lctool/app.py        Flask routes; templates/ and static/ next to it
 lctool/static/timer.js  the session timers (tested via tests/js/ in macOS's JavaScriptCore)
 lctool/alarms.py     server-side alarms that show macOS notifications when a step ends

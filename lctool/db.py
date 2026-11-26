@@ -50,6 +50,14 @@ MIGRATIONS: list[str] = [
         value TEXT NOT NULL                          -- JSON
     );
     """,
+    """
+    CREATE TABLE mixed_sessions (
+        id          INTEGER PRIMARY KEY,
+        created_on  TEXT    NOT NULL,                -- YYYY-MM-DD
+        problem_ids TEXT    NOT NULL,                -- JSON list, in the (random) order shown
+        closed      INTEGER NOT NULL DEFAULT 0       -- 1 = skipped the rest
+    );
+    """,
 ]
 
 
@@ -165,3 +173,44 @@ def set_setting(conn: sqlite3.Connection, key: str, value: Any) -> None:
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (key, json.dumps(value)),
         )
+
+
+# ---- mixed sessions ----------------------------------------------------------
+
+@dataclass(frozen=True)
+class MixedSession:
+    id: int
+    created_on: date
+    problem_ids: tuple[str, ...]
+    closed: bool = False
+
+
+def _row_to_mixed(r: sqlite3.Row) -> MixedSession:
+    return MixedSession(r["id"], date.fromisoformat(r["created_on"]), tuple(json.loads(r["problem_ids"])), bool(r["closed"]))
+
+
+def create_mixed_session(conn: sqlite3.Connection, created_on: date, problem_ids: list[str]) -> int:
+    with conn:
+        cur = conn.execute("INSERT INTO mixed_sessions (created_on, problem_ids) VALUES (?, ?)",
+                           (created_on.isoformat(), json.dumps(problem_ids)))
+        return cur.lastrowid
+
+
+def get_mixed_session(conn: sqlite3.Connection, session_id: int) -> MixedSession | None:
+    r = conn.execute("SELECT * FROM mixed_sessions WHERE id = ?", (session_id,)).fetchone()
+    return _row_to_mixed(r) if r else None
+
+
+def all_mixed_sessions(conn: sqlite3.Connection) -> list[MixedSession]:
+    return [_row_to_mixed(r) for r in conn.execute("SELECT * FROM mixed_sessions ORDER BY id")]
+
+
+def close_mixed_session(conn: sqlite3.Connection, session_id: int) -> None:
+    with conn:
+        conn.execute("UPDATE mixed_sessions SET closed = 1 WHERE id = ?", (session_id,))
+
+
+def set_pattern_correct(conn: sqlite3.Connection, attempt_id: int, correct: bool) -> None:
+    with conn:
+        conn.execute("UPDATE attempts SET pattern_correct = ? WHERE id = ? AND mixed_session_id IS NOT NULL",
+                     (int(correct), attempt_id))

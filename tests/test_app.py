@@ -215,3 +215,81 @@ def test_notes_page(env):
     html = client.get("/notes").get_data(as_text=True)
     assert "sharper idea" in html and "Earlier notes (1)" in html and "first idea" in html
     assert "Time O(n)" in html and 'data-help="1"' in html
+
+
+# ---- Phase 5 ------------------------------------------------------------------
+
+def test_mixed_session_full_flow(env):
+    client, clock, _ = env
+    log(client, "t1-easy", "alone", note="n")
+    log(client, "t1-med", "alone", note="n")          # T1 covered in phase 1
+    assert "start in week 3. This is week 1" in client.get("/").get_data(as_text=True)
+
+    clock.d = D0 + timedelta(days=14)                 # week 3
+    assert "Start mixed session" in client.get("/").get_data(as_text=True)
+    r = client.post("/mixed/new")
+    assert r.status_code == 302 and "/mixed/1" in r.headers["Location"]
+    page = client.get("/mixed/1").get_data(as_text=True)
+    assert "Topic hidden" in page and "T1-B-Only" in page and "T1-Hard" in page
+
+    prob = client.get("/problem/t1-b-only?source=mixed&mixed=1").get_data(as_text=True)
+    assert "topic hidden" in prob and "which pattern do you think applies" in prob
+    assert 'name="mixed_session_id" value="1"' in prob and '"requireGuess": true' in prob
+
+    # a guess is required
+    r = log(client, "t1-b-only", "hints", source="mixed", mixed_session_id="1")
+    assert "Name the pattern" in r.get_data(as_text=True)
+    r = log(client, "t1-b-only", "hints", source="mixed", mixed_session_id="1", predicted_pattern="T1")
+    html = r.get_data(as_text=True)
+    assert "Filed under <strong>T1</strong>" in html and "✓ right" in html
+    # once attempted, the problem page shows the topic again
+    assert "topic hidden" not in client.get("/problem/t1-b-only?source=mixed&mixed=1").get_data(as_text=True)
+
+    # Today offers to continue, not a second session
+    assert "Continue" in client.get("/").get_data(as_text=True)
+    assert "/mixed/1" in client.post("/mixed/new").headers["Location"]
+
+    # wrong guess + self-grading toggle
+    r = log(client, "t1-hard", "watched", source="mixed", mixed_session_id="1", predicted_pattern="T2")
+    html = r.get_data(as_text=True)
+    assert "✗ not quite" in html and "Session complete" in html and "right on 1 of 2" in html
+    from lctool import db
+    aid = db.all_attempts(db.connect(client.application.config["DB_PATH"]))[-1].id
+    html = client.post(f"/mixed/1/grade/{aid}", data={"correct": "1"}, follow_redirects=True).get_data(as_text=True)
+    assert "right on 2 of 2" in html
+    assert "2 of 2 named right in mixed sessions" in client.get("/progress").get_data(as_text=True)
+
+    # mixed problems don't count toward the daily new goal; one session per week
+    today = client.get("/").get_data(as_text=True)
+    assert "0 / 3 today" in today and "Start mixed session" not in today
+
+
+def test_mixed_skip_closes_session(env):
+    client, clock, _ = env
+    log(client, "t1-easy", "alone", note="n")
+    log(client, "t1-med", "alone", note="n")
+    clock.d = D0 + timedelta(days=14)
+    client.post("/mixed/new")
+    html = client.post("/mixed/1/skip", follow_redirects=True).get_data(as_text=True)
+    assert "Mixed session closed" in html and "Continue" not in html
+    clock.d = D0 + timedelta(days=21)                 # next week: offered again
+    assert "Start mixed session" in client.get("/").get_data(as_text=True)
+
+
+def test_mixed_source_without_valid_session_falls_back(env):
+    client, _, _ = env
+    html = client.get("/problem/t1-easy?source=mixed&mixed=99").get_data(as_text=True)
+    assert "topic hidden" not in html and 'value="browse"' in html
+
+
+def test_focus_topic_and_warmups_on_today(env):
+    client, clock, _ = env
+    for pid in ["t1-easy", "t1-med", "t2-easy"]:
+        log(client, pid, "alone", note="n")
+    clock.d = D0 + timedelta(days=1)
+    html = client.get("/").get_data(as_text=True)
+    assert "Warm-ups" in html and "source=warmup" in html
+    html = client.post("/focus", data={"topic": "T2"}, follow_redirects=True).get_data(as_text=True)
+    assert "Next topic: T2" in html and "focus: T2" in html
+    html = client.post("/focus", data={"topic": ""}, follow_redirects=True).get_data(as_text=True)
+    assert "focus:" not in html

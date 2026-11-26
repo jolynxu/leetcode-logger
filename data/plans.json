@@ -25,7 +25,8 @@
           "exclude_lists": ["blind75"],
           "warmups_per_topic": 2,
           "warmup_lists": ["blind75"],
-          "offer_hards": true
+          "offer_hards": true,
+          "weak_topic_suggestions": true
         }
       ]
     }
@@ -35,6 +36,9 @@
     "  offered in phases with \"offer_hards\": true (hard_priority_topics first).",
     "  \"include\" puts Hards in the normal queue, after a topic's Mediums.",
     "A phase's problems = in any include_lists AND in none of exclude_lists.",
-    "Topics not named in topic_order still show up, after the listed ones."
+    "Topics not named in topic_order still show up, after the listed ones.",
+    "warmups_per_topic: when a topic starts in this phase, re-solve this many already-done problems",
+    "  from warmup_lists in that topic first (the ones you needed help on most).",
+    "weak_topic_suggestions: show your weakest topics (by help rate) on Today, to pick a focus topic."
   ]
 }

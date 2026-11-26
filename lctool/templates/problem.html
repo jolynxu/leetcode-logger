@@ -1,8 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ p.title }}{% endblock %}
 {% block content %}
+{% if hide_topic %}
+<div class="muted small"><a href="{{ url_for('mixed_view', sid=mixed_id) }}">Mixed session</a> · topic hidden ·
+  <span class="diff-{{ p.difficulty }}">{{ p.difficulty }}</span></div>
+{% else %}
 <div class="muted small">{{ p.topic }} · <span class="diff-{{ p.difficulty }}">{{ p.difficulty }}</span>
   {% for l in p.lists|sort %} · {{ list_names.get(l, l) }}{% endfor %}</div>
+{% endif %}
 <h1>{{ p.title }}</h1>
 <div class="st-{{ status }} small">{{ STATUS_LABELS[status] }}
   {% if state and state.due %}: due {{ state.due|nice_date }}{% endif %}
@@ -24,6 +29,17 @@
         <li><strong>Re-code from scratch</strong> ({{ timer_cfg.minutes.recode }} min) with the video closed.</li>
         <li><strong>Note</strong>: one line, pattern + key insight.</li>
       </ol>
+      {% if hide_topic %}
+      <div class="guess">
+        <label class="lbl" for="pattern-guess">Before you start: which pattern do you think applies?</label>
+        <select id="pattern-guess" name="predicted_pattern" form="log-form" required>
+          <option value="">Choose a pattern…</option>
+          {% for t in guess_options %}<option>{{ t }}</option>{% endfor %}
+          <option value="Not sure">Not sure</option>
+        </select>
+        <div class="guess-hint" id="guess-hint" hidden>Name the pattern first. That's the point of a mixed session.</div>
+      </div>
+      {% endif %}
       <button class="btn primary big" id="btn-start" type="button">Start session</button>
       <p class="hint">Timers count down for each step and alert you when time's up.
         {% if timer_cfg.native %}You'll get a macOS notification even if this window is in the background.{% else %}Keep this tab open for the alert.{% endif %}
@@ -36,6 +52,7 @@
         <button class="linkbtn" id="btn-reset" type="button">Reset</button>
       </div>
       <p class="hint" id="step-hint"></p>
+      {% if hide_topic %}<p class="small">Your pattern guess: <strong id="guess-shown"></strong></p>{% endif %}
       <div id="clock-wrap">
         <div class="clock" id="clock">0:00</div>
         <span class="chip" id="paused-tag" hidden>paused</span>
@@ -62,6 +79,7 @@
     <h2 style="margin-top:0">Log this attempt</h2>
     <input type="hidden" name="source" value="{{ source }}">
     <input type="hidden" name="started_at" value="">
+    {% if mixed_id %}<input type="hidden" name="mixed_session_id" value="{{ mixed_id }}">{% endif %}
     <fieldset>
       <legend>Outcome</legend>
       <div class="radios">

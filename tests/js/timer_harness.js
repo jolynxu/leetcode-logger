@@ -11,8 +11,11 @@ function el(id) {
     scrollIntoView() {}, focus() {},
   });
 }
+const MODE = arguments[1] || "flow";
 const cfg = { pid: "two-sum", minutes: { understand: 5, attempt: 25, recode: 15 }, native: true,
-  alarmUrl: "/api/alarm", alarmCancelUrl: "/api/alarm/cancel", videoLinks: [], title: "Two Sum" };
+  alarmUrl: "/api/alarm", alarmCancelUrl: "/api/alarm/cancel", videoLinks: [], title: "Two Sum",
+  requireGuess: MODE === "guess" };
+el("guess-hint").hidden = true;
 el("session-config").textContent = JSON.stringify(cfg);
 const byName = { understand_min: el("in-understand"), attempt_min: el("in-attempt"), video_min: el("in-video"),
   recode_min: el("in-recode"), started_at: el("in-started") };
@@ -40,6 +43,23 @@ let fails = 0;
 const eq = (name, got, want) => { if (got !== want) { fails++; print(`FAIL ${name}: got ${JSON.stringify(got)} want ${JSON.stringify(want)}`); } else print(`ok   ${name}`); };
 
 load(arguments[0]);
+
+if (MODE === "guess") {
+  // Mixed session: Start is refused until a pattern is chosen.
+  el("btn-start").click();
+  eq("start refused without a guess", el("session-live").hidden, true);
+  eq("hint shown", el("guess-hint").hidden, false);
+  el("pattern-guess").value = "Sliding Window";
+  el("btn-start").click();
+  eq("starts once guessed", el("session-live").hidden, false);
+  eq("guess shown while coding", el("guess-shown").textContent, "Sliding Window");
+  eq("guess saved with the session", JSON.parse(store["lctool.session.two-sum"]).guess, "Sliding Window");
+  el("pattern-guess").value = "";          // e.g. the page was refreshed
+  adv(1000);
+  eq("guess restored after refresh", el("pattern-guess").value, "Sliding Window");
+  print(fails ? `\n${fails} FAILED` : "\nall timer checks passed");
+  throw new Error(fails ? "failed" : "done");  // stop here; the flow checks below are for the default mode
+}
 
 eq("idle shown", el("session-idle").hidden, false);
 el("btn-start").click();

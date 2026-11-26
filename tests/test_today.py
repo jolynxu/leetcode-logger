@@ -166,3 +166,94 @@ def test_problem_status():
     assert problem_status(ReviewState(None, None), True, t) == POOL
     assert problem_status(ReviewState(0, t), True, t) == DUE
     assert problem_status(ReviewState(0, d(1)), True, t) == SCHEDULED
+
+
+# ---- Phase 5: warm-ups, focus topic, weak-topic suggestions, mixed exclusions ----
+
+def phase1_done(day=-5, outcomes=None):
+    outcomes = outcomes or {}
+    return {pid: [A(d(day), outcomes.get(pid, "alone"))] for pid in ["t1-easy", "t1-med", "t2-easy"]}
+
+
+def test_warmups_offered_when_phase2_topic_starts(cat, plan):
+    atts = phase1_done(outcomes={"t1-med": "watched"})
+    atts["t1-med"].append(A(d(-3), "alone"))
+    q = build_today(cat, plan, atts, cfg(daily_new_goal=1), D0)
+    assert q.phase.index == 1 and q.topic == "T1"
+    # T1 problems from list "a" that are done; the one you needed help on comes first
+    assert ids(q.warmups) == ["t1-med", "t1-easy"]
+    assert all(i.kind == "warmup" for i in q.warmups)
+
+
+def test_warmups_stop_once_logged_or_topic_started(cat, plan):
+    atts = phase1_done()
+    atts["t1-easy"].append(A(D0, "alone", source="warmup"))
+    q = build_today(cat, plan, atts, cfg(daily_new_goal=1), D0)
+    assert ids(q.warmups) == ["t1-med"]           # one more needed
+    atts["t1-med"].append(A(D0, "hints", source="warmup"))
+    assert build_today(cat, plan, atts, cfg(daily_new_goal=1), D0).warmups == []
+    # topic started in phase 2 -> no warm-ups even if none were done
+    atts2 = phase1_done()
+    atts2["t1-b-only"] = [A(d(-1), "alone")]
+    q2 = build_today(cat, plan, atts2, cfg(daily_new_goal=1), D0)
+    assert q2.topic == "T2"                        # T1 has nothing left in phase 2
+    assert ids(q2.warmups) == ["t2-easy"]          # T2 hasn't started: warm up on it
+
+
+def test_warmups_dont_use_resolve_cap_or_new_goal(cat, plan):
+    atts = phase1_done(outcomes={"t1-easy": "watched"})          # t1-easy queued, due d(-3)
+    atts["t1-easy"].append(A(D0, "alone", source="warmup"))
+    q = build_today(cat, plan, atts, cfg(resolve_cap=1), D0)
+    assert q.resolves_done_today == 0 and q.new_done_today == 0
+
+
+def test_due_problem_not_repeated_as_warmup(cat, plan):
+    atts = phase1_done(outcomes={"t1-easy": "watched"})          # due on d(-3)
+    q = build_today(cat, plan, atts, cfg(), D0)
+    assert ids(q.resolves) == ["t1-easy"] and "t1-easy" not in ids(q.warmups)
+
+
+def test_no_warmups_in_phase_1(cat, plan):
+    assert build_today(cat, plan, {}, cfg(), D0).warmups == []
+
+
+def test_focus_topic_goes_first(cat, plan):
+    atts = phase1_done()
+    q = build_today(cat, plan, atts, cfg(focus_topic="T2", daily_new_goal=2), D0)
+    assert q.focus_topic == "T2" and q.topic == "T2"
+    assert ids(q.new) == ["t2-b-only", "t1-b-only"]
+
+
+def test_finished_or_unknown_focus_is_ignored(cat, plan):
+    atts = phase1_done()
+    atts["t2-b-only"] = [A(d(-1), "alone")]
+    q = build_today(cat, plan, atts, cfg(focus_topic="T2"), D0)
+    assert q.focus_topic is None and q.topic == "T1"
+    assert build_today(cat, plan, {}, cfg(focus_topic="Nope"), D0).focus_topic is None
+
+
+def test_weak_topics_suggested_in_phase_2_only(tmp_path):
+    from conftest import default_plan
+    plan_json = default_plan()
+    plan_json["phases"][1]["weak_topic_suggestions"] = True
+    c = load_catalog_or_raise(write_data(tmp_path, SMALL, plans=[plan_json]))
+    pl = c.plans["p"]
+    atts = {"t1-easy": [A(d(-9), "alone")], "t1-med": [A(d(-8), "alone")],
+            "t2-easy": [A(d(-7), "watched"), A(d(-5), "hints")]}
+    q = build_today(c, pl, atts, cfg(), D0)
+    assert [r.topic for r in q.weak_topics] == ["T2", "T1"]
+    assert build_today(c, pl, {}, cfg(), D0).weak_topics == []   # phase 1
+
+
+def test_mixed_first_attempt_not_counted_as_new(cat, plan):
+    atts = {"t2-b-only": [A(D0, "watched", source="mixed")]}
+    q = build_today(cat, plan, atts, cfg(daily_new_goal=2), D0)
+    assert q.new_done_today == 0 and len(q.new) == 2
+
+
+def test_spilled_topics_get_one_warmup_each(cat, plan):
+    atts = phase1_done()
+    # T1 has a single phase-2 problem, so 2 new problems spill into T2
+    q = build_today(cat, plan, atts, cfg(daily_new_goal=2), D0)
+    assert ids(q.new) == ["t1-b-only", "t2-b-only"]
+    assert ids(q.warmups) == ["t1-easy", "t1-med", "t2-easy"]   # 2 for T1, 1 for T2
