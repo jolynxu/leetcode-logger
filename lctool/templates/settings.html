@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<p class="muted small">Saved in your database, so they survive updates. A value left at its default follows future default changes.</p>
+
+<form method="post" action="{{ url_for('settings_save') }}" id="settings-form" class="settings">
+  <div class="grid2">
+    <section class="card">
+      <h2>Daily load</h2>
+      <fieldset><label class="lbl" for="daily_new_goal">New problems per day</label>
+        <input id="daily_new_goal" name="daily_new_goal" type="number" min="1" max="20" value="{{ c.daily_new_goal }}">
+        <div class="hint">Default {{ D.daily_new_goal }}. New problems started from Browse count toward it.</div></fieldset>
+      <fieldset><label class="lbl" for="resolve_cap">Re-solves per day (cap)</label>
+        <input id="resolve_cap" name="resolve_cap" type="number" min="1" max="50" value="{{ c.resolve_cap }}">
+        <div class="hint">Default {{ D.resolve_cap }}. Oldest due first; the rest roll over to the next day.</div></fieldset>
+      <fieldset><label class="lbl" for="intervals_days">Re-solve intervals (days)</label>
+        <input id="intervals_days" name="intervals_days" value="{{ c.intervals_days|join(', ') }}" placeholder="2, 7">
+        <div class="hint">Default {{ D.intervals_days|join(', ') }}: first re-solve 2 days after you needed help, the next 7 days
+          after that, then the before-interviews pool. Schedules are recomputed from your history, so a change applies to every problem at once.</div></fieldset>
+    </section>
+
+    <section class="card">
+      <h2>Timers <span class="count">minutes</span></h2>
+      <div class="mins three">
+        <label>Understand<input name="timer_understand" type="number" min="1" max="120" value="{{ minutes.understand }}"></label>
+        <label>Attempt<input name="timer_attempt" type="number" min="1" max="120" value="{{ minutes.attempt }}"></label>
+        <label>Re-code<input name="timer_recode" type="number" min="1" max="120" value="{{ minutes.recode }}"></label>
+      </div>
+      <div class="hint">Defaults {{ D.timer_minutes.understand }} / {{ D.timer_minutes.attempt }} / {{ D.timer_minutes.recode }}.
+        Watching the solution is a stopwatch, so it has no length. Takes effect the next time you start a session.</div>
+
+      <h2 style="margin-top:20px">Weekly mixed sessions</h2>
+      <div class="grid2">
+        <fieldset><label class="lbl" for="mixed_start_week">Start in week</label>
+          <input id="mixed_start_week" name="mixed_start_week" type="number" min="1" max="52" value="{{ c.mixed_start_week }}">
+          <div class="hint">Default {{ D.mixed_start_week }}. Week 1 starts on your first logged attempt.</div></fieldset>
+        <fieldset><label class="lbl" for="mixed_problem_count">Problems per session</label>
+          <input id="mixed_problem_count" name="mixed_problem_count" type="number" min="1" max="6" value="{{ c.mixed_problem_count }}">
+          <div class="hint">Default {{ D.mixed_problem_count }}.</div></fieldset>
+      </div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:16px">
+    <h2>Study plan</h2>
+    <div class="grid2">
+      <div>
+        <fieldset><label class="lbl" for="active_plan">Active plan</label>
+          <select class="full" id="active_plan" name="active_plan">
+            {% for p in plans %}<option value="{{ p.id }}" {{ 'selected' if p.id == plan.id }}>{{ p.name }}</option>{% endfor %}
+          </select></fieldset>
+        <fieldset><label class="lbl" for="forced_phase">Phase</label>
+          <select class="full" id="forced_phase" name="forced_phase">
+            <option value="">Automatic: the first unfinished phase</option>
+            {% for ph in plan.phases %}<option value="{{ ph.id }}" {{ 'selected' if c.forced_phase == ph.id }}>Stay in {{ ph.name }}</option>{% endfor %}
+          </select></fieldset>
+        <div class="phase-lists">
+          {% for ph in plan.phases %}
+          <div><strong>{{ ph.name }}</strong> <span class="muted small">· {{ phase_sizes[ph.id] }} problems in the daily queue</span>
+            <div class="small">
+              {% for l in ph.include_lists %}<span class="chip">{{ lists.get(l, l) }}</span> {% endfor %}
+              {% if ph.exclude_lists %}<span class="muted">minus</span>
+                {% for l in ph.exclude_lists %}<span class="chip">{{ lists.get(l, l) }}</span> {% endfor %}{% endif %}
+              {% if ph.warmups_per_topic %}<span class="muted">· {{ ph.warmups_per_topic }} warm-ups per topic</span>{% endif %}
+            </div></div>
+          {% endfor %}
+          <div class="hint">Which lists a phase uses is set in <code>data/plans.json</code>; lists are in <code>data/lists.json</code>.</div>
+        </div>
+        <fieldset style="margin-top:14px"><label class="lbl" for="hards">Hards</label>
+          <select class="full" id="hards" name="hards">
+            <option value="" {{ 'selected' if not c.hards }}>Plan default ({{ 'separate pool, offered in Phase 2' if plan.hards == 'defer' else 'in the daily queue' }})</option>
+            <option value="defer" {{ 'selected' if c.hards == 'defer' }}>Separate pool: one optional "Try a Hard" a day in Phase 2</option>
+            <option value="include" {{ 'selected' if c.hards == 'include' }}>In the daily queue, after each topic's Mediums</option>
+            <option value="off" {{ 'selected' if c.hards == 'off' }}>Off: never offered</option>
+          </select></fieldset>
+      </div>
+      <div>
+        <label class="lbl">Topic order {% if custom_order %}<span class="chip">custom</span>{% else %}<span class="chip">plan's order</span>{% endif %}</label>
+        <ol class="topic-order" id="topic-order">
+          {% for t in order %}
+          <li data-topic="{{ t }}"><span class="grow">{{ t }}</span>
+            <button type="button" class="linkbtn mv" data-d="-1" aria-label="Move {{ t }} up">↑</button>
+            <button type="button" class="linkbtn mv" data-d="1" aria-label="Move {{ t }} down">↓</button></li>
+          {% endfor %}
+        </ol>
+        <input type="hidden" name="topic_order" id="topic_order" value='{{ order|tojson }}'>
+        {% if custom_order %}
+          <button class="linkbtn" type="submit" name="topic_order_reset" value="1">Use the plan's order again</button>
+        {% endif %}
+        <div class="hint">New problems follow this order: the first topic with problems left is the current one.
+          Moving a topic doesn't touch your history.</div>
+      </div>
+    </div>
+  </section>
+
+  <div class="actions">
+    <button class="btn primary" type="submit">Save settings</button>
+  </div>
+</form>
+<form method="post" action="{{ url_for('settings_reset') }}" onsubmit="return confirm('Put every setting back to its default? Your history is not touched.')">
+  <button class="linkbtn" type="submit">Reset all settings to defaults</button>
+</form>
+
+<section class="card" id="backup" style="margin-top:24px">
+  <h2>Backup and restore</h2>
+  <p class="small">Your history lives in <code>{{ db_file }}</code>. Backups go to <code>{{ backup_dir }}</code>.
+    A copy is also saved automatically once a day when the app starts (the newest 14 are kept).</p>
+  <div class="row-actions">
+    <form method="post" action="{{ url_for('backup_now') }}"><button class="btn primary" type="submit">Back up now</button></form>
+    <a class="btn" href="{{ url_for('export_download') }}">Download export (.json)</a>
+    <form method="post" action="{{ url_for('backups_open') }}"><button class="btn" type="submit">Show backups folder</button></form>
+  </div>
+  <p class="hint">"Back up now" saves a <code>.db</code> copy and a readable <code>.json</code> export. To keep them safe if this
+    folder is lost, copy them somewhere else (iCloud Drive, a USB stick).</p>
+
+  <h3>Restore</h3>
+  <p class="small">Replaces all attempts, notes, mixed sessions and settings with the backup's. Your current data is
+    saved first as a <code>before-restore</code> backup, so you can undo it.</p>
+  <form method="post" action="{{ url_for('restore_view') }}" enctype="multipart/form-data" class="row-actions"
+        onsubmit="return confirm('Replace your current history with this backup? A copy of the current data is saved first.')">
+    <input type="file" name="file" accept=".json,.db,application/json">
+    <button class="btn" type="submit">Restore from file</button>
+  </form>
+  {% if backups %}
+  <table class="backups">
+    <tr><th>Backup</th><th>Kind</th><th>Size</th><th></th></tr>
+    {% for b in backups %}
+    <tr>
+      <td><code>{{ b.name }}</code></td>
+      <td class="muted">{{ {'manual': 'manual', 'auto': 'daily', 'before-restore': 'before a restore'}[b.kind] }}</td>
+      <td class="muted">{{ (b.size / 1024)|round(1) }} KB</td>
+      <td><form method="post" action="{{ url_for('restore_view') }}"
+                onsubmit="return confirm('Restore {{ b.name }}? Your current data is saved first.')">
+          <input type="hidden" name="name" value="{{ b.name }}">
+          <button class="linkbtn" type="submit">restore</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <div class="empty" style="margin-top:10px">No backups yet.</div>
+  {% endif %}
+</section>
+<script src="{{ url_for('static', filename='settings.js') }}"></script>
+{% endblock %}

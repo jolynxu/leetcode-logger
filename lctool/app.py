@@ -7,17 +7,18 @@ from __future__ import annotations
 
 import os
 import random
+import sys
 from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote_plus
 
-from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, url_for
+from flask import Flask, Response, abort, flash, g, jsonify, redirect, render_template, request, url_for
 
-from . import alarms as alarms_mod, db, settings
+from . import alarms as alarms_mod, backup, db, settings
 from .catalog import DEFAULT_DATA_DIR, DIFFICULTIES, add_custom_problem, load_catalog, slug_from_leetcode_url
 from . import mixed, stats
-from .plan import plan_problems, sort_key, topic_order
+from .plan import phase_problems, plan_problems, sort_key, topic_order, with_overrides
 from .scheduler import ALONE, HINTS, WATCHED, is_resolve, next_state
 from .today import STATUSES, build_today, problem_status, review_states
 
@@ -39,6 +40,7 @@ def create_app(
     today_fn=current_date,
     alarms: alarms_mod.Alarms | None = None,
     native_notify: bool | None = None,
+    backup_dir: Path | str | None = None,
 ) -> Flask:
     app = Flask(__name__)
     alarms = alarms or alarms_mod.Alarms()
@@ -47,6 +49,8 @@ def create_app(
         SECRET_KEY="local-only",  # used only to sign flash messages; app binds to 127.0.0.1
         DATA_DIR=Path(data_dir or DEFAULT_DATA_DIR),
         DB_PATH=db_path,
+        BACKUP_DIR=Path(backup_dir) if backup_dir else backup.backup_dir(db_path),
+        MAX_CONTENT_LENGTH=64 * 1024 * 1024,  # restore uploads
     )
 
     # ---- per-request helpers ---------------------------------------------
@@ -71,9 +75,16 @@ def create_app(
             g.cfg = settings.load(conn())
         return g.cfg
 
-    def active_plan():
+    def raw_plan():
+        """The active plan as written in data/plans.json."""
         cat = catalog()
         return cat.plans.get(cfg()["active_plan"]) or next(iter(cat.plans.values()))
+
+    def active_plan():
+        """The active plan with the topic order and Hards settings applied."""
+        if "plan" not in g:
+            g.plan = with_overrides(raw_plan(), cfg().get("topic_order"), cfg().get("hards"))
+        return g.plan
 
     @app.before_request
     def _same_origin_posts_only():
@@ -149,7 +160,8 @@ def create_app(
         attempts = db.attempts_by_problem(conn())
         q = build_today(cat, plan, attempts, cfg(), today_fn())
         ms, _ = mixed_context(attempts, q.phase.index)
-        return render_template("today.html", q=q, plan=plan, cfg=cfg(), ms=ms)
+        st = stats.streak(stats.attempt_days(attempts), today_fn())
+        return render_template("today.html", q=q, plan=plan, cfg=cfg(), ms=ms, streak=st)
 
     @app.post("/focus")
     def set_focus():
@@ -294,6 +306,7 @@ def create_app(
             list_meters=stats.list_meters(cat, done_ids),
             rs=stats.resolve_stats(attempts, intervals, today),
             ps=stats.pattern_stats(attempts),
+            streak=stats.streak(stats.attempt_days(attempts), today),
         )
 
     @app.get("/notes")
@@ -391,6 +404,89 @@ def create_app(
             difficulties=DIFFICULTIES, lists=list(cat.lists.values()),
         )
 
+    # ---- settings, backup and restore -------------------------------------
+    @app.get("/settings")
+    def settings_view():
+        cat, plan = catalog(), raw_plan()
+        current = cfg()
+        order = topic_order(active_plan(), cat)
+        return render_template(
+            "settings.html", c=current, plans=list(cat.plans.values()), plan=plan,
+            order=order, custom_order=current.get("topic_order") is not None,
+            minutes={**settings.DEFAULTS["timer_minutes"], **(current.get("timer_minutes") or {})},
+            lists={l.id: l.name for l in cat.lists.values()},
+            phase_sizes={ph.id: len(phase_problems(active_plan(), ph, cat)) for ph in plan.phases},
+            backups=backup.list_backups(app.config["BACKUP_DIR"])[:12],
+            backup_dir=app.config["BACKUP_DIR"], db_file=Path(app.config["DB_PATH"] or db.db_path()),
+            D=settings.DEFAULTS,
+        )
+
+    @app.post("/settings")
+    def settings_save():
+        cat = catalog()
+        values, errors = settings.from_form(request.form, cat.plans, cat.topics())
+        if errors:
+            for e in errors:
+                flash(e, "error")
+            return redirect(url_for("settings_view"))
+        for k, v in values.items():
+            settings.save(conn(), k, v)
+        if values.get("active_plan") != cfg()["active_plan"]:
+            settings.save(conn(), "focus_topic", None)
+        flash("Settings saved.", "ok")
+        return redirect(url_for("settings_view"))
+
+    @app.post("/settings/reset")
+    def settings_reset():
+        settings.reset(conn())
+        flash("Settings are back to the defaults.", "ok")
+        return redirect(url_for("settings_view"))
+
+    @app.post("/backup")
+    def backup_now():
+        paths = backup.make_backup(conn(), app.config["BACKUP_DIR"])
+        flash(f"Backed up to {paths[0].parent}: {', '.join(p.name for p in paths)}.", "ok")
+        return redirect(url_for("settings_view") + "#backup")
+
+    @app.get("/export.json")
+    def export_download():
+        name = f"lctool-export-{today_fn().isoformat()}.json"
+        return Response(backup.export_json(conn()), mimetype="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.post("/restore")
+    def restore_view():
+        bdir = app.config["BACKUP_DIR"]
+        name = request.form.get("name", "")
+        upload = request.files.get("file")
+        if name:
+            match = [b for b in backup.list_backups(bdir) if b.name == name]
+            if not match:
+                abort(404)
+            raw = match[0].path.read_bytes()
+        elif upload and upload.filename:
+            raw = upload.read()
+        else:
+            flash("Choose a backup file to restore.", "error")
+            return redirect(url_for("settings_view") + "#backup")
+        try:
+            counts, safety = backup.restore(conn(), raw, bdir)
+        except backup.BackupError as e:
+            flash(f"Nothing was changed. {e}", "error")
+            return redirect(url_for("settings_view") + "#backup")
+        flash(f"Restored {counts['attempts']} attempts, {counts['mixed_sessions']} mixed sessions and "
+              f"{counts['settings']} settings. Your data from before is saved as {safety.name}.", "ok")
+        return redirect(url_for("today_view"))
+
+    @app.post("/backups/open")
+    def backups_open():
+        bdir = app.config["BACKUP_DIR"]
+        bdir.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "darwin" and not app.config.get("TESTING"):
+            import subprocess
+            subprocess.Popen(["open", str(bdir)])
+        return redirect(url_for("settings_view") + "#backup")
+
     @app.get("/healthz")
     def healthz():
         return "ok"
@@ -435,6 +531,7 @@ def _schedule_message(before, after, fmt) -> str:
 
 
 def serve(port: int = 5050, open_browser: bool = True) -> None:
+    backup.startup_backup()
     app = create_app()
     url = f"http://127.0.0.1:{port}/"
     if open_browser and not os.environ.get("WERKZEUG_RUN_MAIN"):

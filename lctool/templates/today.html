@@ -9,6 +9,15 @@
     <div class="muted small">{{ q.phase.done }} / {{ q.phase.total }} done in this phase
       {% if q.topic %} · current topic: <strong>{{ q.topic }}</strong>{% endif %}</div>
   </div>
+  <div class="streak" title="Days in a row with at least one logged attempt">
+    <div class="muted small">Streak</div>
+    <div class="n">{{ streak.current }} day{{ '' if streak.current == 1 else 's' }}</div>
+    <div class="muted small">
+      {%- if streak.current and not streak.today_done %}<span class="keep">log one today to keep it</span>
+      {%- elif streak.longest > streak.current %}best {{ streak.longest }}
+      {%- elif streak.current %}your best so far
+      {%- else %}log an attempt to start{% endif %}</div>
+  </div>
 </div>
 
 <h2>Re-solves due <span class="count">{{ q.resolves|length }}{% if q.resolves_done_today %} · {{ q.resolves_done_today }} done today{% endif %}</span></h2>

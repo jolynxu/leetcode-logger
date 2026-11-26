@@ -8,7 +8,6 @@ A local, single-user practice tracker for LeetCode / NeetCode. It enforces the s
 
 It has no accounts and needs no cloud. Python 3.11+ is the only requirement.
 
-> **Status: build phase 5 of 6.** Everything in the study method is built. Next: polish (streaks, export/backup, a Settings page).
 
 ## Run it
 
@@ -24,7 +23,9 @@ It has no accounts and needs no cloud. Python 3.11+ is the only requirement.
 ./run.sh desktop   # same app in its own window, started from the terminal
 ./run.sh check     # validate the data files and print counts per list / topic / phase
 ./run.sh test      # run the unit tests
-./run.sh set daily_new_goal 2    # change a setting (value is JSON)
+./run.sh backup    # save a backup (.db + .json) to backups/
+./run.sh restore backups/lctool-2026-11-26-093000.json   # replace your history with a backup
+./run.sh set daily_new_goal 2    # change a setting from the terminal (value is JSON)
 ```
 
 The first run creates `.venv/` and installs Flask and pytest. Options: `./run.sh serve --port 8000 --no-browser`.
@@ -34,6 +35,7 @@ The app only listens on 127.0.0.1, so it can't be reached from other machines.
 ## Using it
 
 - **Today**:
+  - Your streak: days in a row with at least one logged attempt. It stays alive until today is over, with a reminder if you haven't logged anything yet.
   - Re-solves that are due, oldest first. At most `resolve_cap` (default 3) a day; the rest roll over.
   - Then your new problems for the day (`daily_new_goal`, default 3). They come from the next unfinished topic in the active phase, Easy before Medium.
   - In Phase 2:
@@ -60,7 +62,7 @@ The app only listens on 127.0.0.1, so it can't be reached from other machines.
 
   Saving tells you when the re-solve is due. A session survives a refresh or closing the window.
 
-  Change step lengths with `./run.sh set timer_minutes '{"understand": 5, "attempt": 20, "recode": 15}'`.
+  Change step lengths on the Settings page.
   Notifications come from macOS's Script Editor; if you don't see them, allow it under System Settings → Notifications.
 - **Browse**: search by title and filter by topic, difficulty, list or status. You can start any problem from here. Those attempts are scheduled the same way as queued ones, and a new problem started here counts toward the day's goal.
 - **Progress**:
@@ -73,6 +75,11 @@ The app only listens on 127.0.0.1, so it can't be reached from other machines.
   - "Only problems I needed help on" narrows it to your weak spots.
   - **Print** gives a clean sheet.
 - **Add problem**: saves to `data/problems.custom.json` and adds it to the lists you tick.
+- **Settings**:
+  - Daily load: new problems per day, re-solve cap, re-solve intervals.
+  - Timer lengths, and when mixed sessions start and how many problems they have.
+  - Study plan: active plan, automatic phase or stay in one, Hards (plan default / separate pool / in the daily queue / off), and topic order (move topics up and down).
+  - Backup and restore (below).
 
 **Trying out future dates:** `LCTOOL_TODAY=2026-12-01 LCTOOL_DB=/tmp/try.db ./run.sh` runs the app as if it were that day, against a scratch database.
 
@@ -85,8 +92,15 @@ The app only listens on 127.0.0.1, so it can't be reached from other machines.
 | Lists (Blind 75, NeetCode 150, yours) | `data/lists.json` | yes |
 | Study plans (phases, topic order, Hards) | `data/plans.json` | yes |
 | Your history (attempts, notes, settings) | `userdata/progress.db` (SQLite, gitignored) | no, use the app |
+| Backups | `backups/` (gitignored) | no |
 
-Set `LCTOOL_DB=/path/to/file.db` to keep the database somewhere else.
+Set `LCTOOL_DB=/path/to/file.db` to keep the database somewhere else. Its backups then go to a `backups` folder next to it, or to `LCTOOL_BACKUPS` if you set that.
+
+### Backups
+- **Automatic:** when the app starts, it copies the database to `backups/auto-YYYY-MM-DD.db`, once a day. The newest 14 are kept.
+- **Manual:** **Back up now** on the Settings page (or `./run.sh backup`) saves `lctool-<date-time>.db` and a readable `lctool-<date-time>.json`. Manual backups are never deleted. **Download export** saves the same JSON wherever you like.
+- **Restore:** pick a backup from the list on the Settings page, upload a `.json` or `.db` file, or run `./run.sh restore FILE`. Restoring replaces all attempts, notes, mixed sessions and settings. Your current data is saved first as `before-restore-<date-time>.db`, so a restore can be undone the same way.
+- Backups live in the project folder. To survive losing it, copy them somewhere else now and then.
 
 Your progress is stored **per problem** (keyed by its LeetCode slug), never per list or plan. Switching plans or editing lists never loses attempts, notes or re-solve schedules. A problem you've done counts as done in every list that includes it.
 
@@ -94,11 +108,11 @@ After editing any data file, run `./run.sh check`.
 
 ## Common changes
 
-**Re-solve intervals.** The default is 2 days, then 7 days, then the "before interviews" pool. Change it with `./run.sh set intervals_days "[1, 7]"`, or edit `DEFAULT_INTERVALS` in `lctool/scheduler.py`. Re-solve schedules are recomputed from your attempt history, so the change applies to every problem right away. The rules themselves are documented at the top of `lctool/scheduler.py`.
+**Re-solve intervals.** The default is 2 days, then 7 days, then the "before interviews" pool. Change it on the Settings page (e.g. `1, 7` or `2, 7, 21`), or change the default in `DEFAULT_INTERVALS` in `lctool/scheduler.py`. Re-solve schedules are recomputed from your attempt history, so the change applies to every problem right away. The rules themselves are documented at the top of `lctool/scheduler.py`.
 
-**Topic order.** Edit `topic_order` in `data/plans.json`. Topics missing from it still appear, after the listed ones.
+**Topic order.** Move topics up and down on the Settings page. That overrides the plan; **Use the plan's order again** removes the override. To change a plan's own order, edit `topic_order` in `data/plans.json`. Topics missing from it still appear, after the listed ones.
 
-**Hards.** In `data/plans.json`, set `"hards": "defer"` to put Hards in a separate pool, offered in phases with `"offer_hards": true` (topics in `hard_priority_topics` first). Set `"hards": "include"` to queue Hards after each topic's Mediums.
+**Hards.** The Settings page can override this for your active plan, including turning Hards off. In `data/plans.json`, set `"hards": "defer"` to put Hards in a separate pool, offered in phases with `"offer_hards": true` (topics in `hard_priority_topics` first). Set `"hards": "include"` to queue Hards after each topic's Mediums.
 
 **Add a list** (e.g. NeetCode 250 or your own):
 1. Add `{"id": "my-list", "name": "My list"}` to `data/lists.json`.
@@ -124,13 +138,14 @@ lctool/catalog.py    load + validate data files
 lctool/scheduler.py  re-solve rules (pure, tested)
 lctool/plan.py       phases, ordering, Hard pool (pure, tested)
 lctool/today.py      the Today queue + problem status (pure, tested)
-lctool/stats.py      progress numbers + notes review sheet (pure, tested)
+lctool/stats.py      progress numbers, streak, notes review sheet (pure, tested)
 lctool/mixed.py      weekly mixed sessions: when, which problems (pure, tested)
 lctool/app.py        Flask routes; templates/ and static/ next to it
 lctool/static/timer.js  the session timers (tested via tests/js/ in macOS's JavaScriptCore)
 lctool/alarms.py     server-side alarms that show macOS notifications when a step ends
 lctool/desktop.py    the Mac app window (pywebview); scripts/make-mac-app.sh builds lctool.app
 lctool/db.py         SQLite schema + access
-lctool/settings.py   setting defaults
+lctool/settings.py   setting defaults + Settings form checks
+lctool/backup.py     backups, export, restore
 tests/               pytest
 ```

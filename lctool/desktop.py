@@ -78,11 +78,14 @@ def run(port: int = PORT) -> int:
             _alert(f"Port {port} is already in use, maybe by an older lctool still running in a terminal "
                    f"(press Ctrl+C there), or by another program.")
             return 1
+        from .backup import startup_backup
+        startup_backup()
         server = make_server("127.0.0.1", port, create_app(), threaded=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
     _brand_process("lctool", Path(__file__).resolve().parent.parent / "assets" / "icon.png")
     STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+    webview.settings["ALLOW_DOWNLOADS"] = True  # "Download export" on the Settings page
     webview.create_window("lctool", f"http://127.0.0.1:{port}/", width=1180, height=860, min_size=(720, 560))
     webview.start(private_mode=False, storage_path=str(STORAGE_DIR))  # blocks until the window closes
     if server:

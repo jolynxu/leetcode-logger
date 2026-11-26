@@ -8,11 +8,13 @@ Definitions:
                     (re-solves included). This is the "how often I needed help" measure.
   re-solve attempt: an attempt made while the problem was already in the re-solve
                     schedule or the interview pool. It succeeds if solved alone.
+  streak          : consecutive days with at least one logged attempt. Today
+                    not being logged yet doesn't break it until the day is over.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Iterable, Mapping, Sequence
 
 from .catalog import Catalog, Plan, Problem
@@ -194,6 +196,34 @@ def headline(problems: Iterable[Problem], attempts: Mapping[str, Sequence]) -> H
         alone_first=sum(attempts[p.id][0].outcome == ALONE for p in done),
         practice_days=len(days),
     )
+
+
+# ---- streak -------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Streak:
+    current: int          # days in a row, ending today (or yesterday if today isn't logged yet)
+    longest: int
+    today_done: bool
+    days: int             # distinct days practiced, ever
+
+
+def streak(days: Iterable[date], today: date) -> Streak:
+    """Practice streak from the dates you logged attempts on. Dates after `today` are ignored."""
+    ds = sorted({d for d in days if d <= today})
+    longest = run = 0
+    prev = None
+    for d in ds:
+        run = run + 1 if prev is not None and d - prev == timedelta(days=1) else 1
+        longest = max(longest, run)
+        prev = d
+    today_done = bool(ds) and ds[-1] == today
+    alive = bool(ds) and (today - ds[-1]).days <= 1
+    return Streak(current=run if alive else 0, longest=longest, today_done=today_done, days=len(ds))
+
+
+def attempt_days(attempts: Mapping[str, Sequence]) -> list[date]:
+    return [a.practice_date for atts in attempts.values() for a in atts]
 
 
 # ---- notes review sheet -----------------------------------------------------

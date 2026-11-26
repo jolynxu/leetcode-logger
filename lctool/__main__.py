@@ -5,6 +5,8 @@
   make-app           build ~/Applications/lctool.app (double-click launcher)
   check              validate the data files and print a summary
   set KEY VALUE      change a setting (VALUE is JSON, e.g. 2, "abc", [1,7])
+  backup             save a backup (.db + .json) to the backups folder
+  restore FILE       replace your history with a backup (.json or .db); saves a copy first
 """
 from __future__ import annotations
 
@@ -74,6 +76,35 @@ def cmd_set(key: str, raw_value: str) -> int:
     return 0
 
 
+def cmd_backup() -> int:
+    from . import backup
+    conn = db.connect()
+    for p in backup.make_backup(conn, backup.backup_dir()):
+        print(p)
+    return 0
+
+
+def cmd_restore(path: str) -> int:
+    from pathlib import Path
+    from . import backup
+    src = Path(path).expanduser()
+    if not src.is_file():
+        print(f"No such file: {src}")
+        return 1
+    if input(f"Replace your current history with {src.name}? A copy is saved first. [y/N] ").strip().lower() != "y":
+        print("Cancelled.")
+        return 1
+    conn = db.connect()
+    try:
+        counts, safety = backup.restore(conn, src.read_bytes(), backup.backup_dir())
+    except backup.BackupError as e:
+        print(f"Nothing was changed. {e}")
+        return 1
+    print(f"Restored {counts['attempts']} attempts, {counts['mixed_sessions']} mixed sessions, "
+          f"{counts['settings']} settings. Previous data saved to {safety}")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     cmd, *args = argv or ["serve"]
     if cmd == "serve":
@@ -92,6 +123,10 @@ def main(argv: list[str]) -> int:
         return cmd_check()
     if cmd == "set" and len(args) == 2:
         return cmd_set(*args)
+    if cmd == "backup":
+        return cmd_backup()
+    if cmd == "restore" and len(args) == 1:
+        return cmd_restore(args[0])
     print(__doc__)
     return 2
 

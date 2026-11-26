@@ -293,3 +293,83 @@ def test_focus_topic_and_warmups_on_today(env):
     assert "Next topic: T2" in html and "focus: T2" in html
     html = client.post("/focus", data={"topic": ""}, follow_redirects=True).get_data(as_text=True)
     assert "focus:" not in html
+
+
+# ---- Phase 6: settings page, streak, backup / restore ---------------------------
+
+SETTINGS_FORM = {"daily_new_goal": "1", "resolve_cap": "2", "intervals_days": "1, 5",
+                 "timer_understand": "4", "timer_attempt": "20", "timer_recode": "10",
+                 "mixed_start_week": "2", "mixed_problem_count": "2", "active_plan": "p",
+                 "forced_phase": "", "hards": "", "topic_order": '["T2", "T1", "T3"]'}
+
+
+def test_settings_page_saves_and_applies(env):
+    client, _, _ = env
+    html = client.get("/settings").get_data(as_text=True)
+    assert "Save settings" in html and "Back up now" in html and 'data-topic="T1"' in html
+    r = client.post("/settings", data=SETTINGS_FORM, follow_redirects=True)
+    assert "Settings saved." in r.get_data(as_text=True)
+    today = client.get("/").get_data(as_text=True)
+    assert "0 / 1 today" in today and "T2-Easy" in today and "T1-Easy" not in today   # T2 first now
+    assert '"attempt": 20' in client.get("/problem/t1-easy").get_data(as_text=True)
+    assert "custom" in client.get("/settings").get_data(as_text=True)
+
+
+def test_settings_errors_save_nothing(env):
+    client, _, _ = env
+    r = client.post("/settings", data={**SETTINGS_FORM, "intervals_days": "soon"}, follow_redirects=True)
+    assert "Re-solve intervals must be" in r.get_data(as_text=True)
+    assert "0 / 3 today" in client.get("/").get_data(as_text=True)
+
+
+def test_settings_reset(env):
+    client, _, _ = env
+    client.post("/settings", data=SETTINGS_FORM)
+    client.post("/settings/reset")
+    assert "0 / 3 today" in client.get("/").get_data(as_text=True)
+
+
+def test_streak_on_today_and_progress(env):
+    client, clock, _ = env
+    log(client, "t1-easy", "alone")
+    clock.d = D0 + timedelta(days=1)
+    html = client.get("/").get_data(as_text=True)
+    assert "1 day" in html and "log one today to keep it" in html
+    log(client, "t1-med", "alone")
+    assert "2 days" in client.get("/").get_data(as_text=True)
+    assert "Practice streak" in client.get("/progress").get_data(as_text=True)
+
+
+def test_backup_export_and_restore(env, tmp_path):
+    client, _, _ = env
+    log(client, "t1-easy", "watched", note="first note")
+    r = client.post("/backup", follow_redirects=True)
+    assert "Backed up to" in r.get_data(as_text=True)
+    bdir = tmp_path / "backups"
+    names = sorted(p.name for p in bdir.iterdir())
+    assert len(names) == 2 and names[0].endswith(".db") and names[1].endswith(".json")
+
+    export = client.get("/export.json")
+    assert export.headers["Content-Disposition"].startswith("attachment")
+    assert json.loads(export.data)["attempts"][0]["note"] == "first note"
+
+    log(client, "t1-med", "alone", note="second")
+    r = client.post("/restore", data={"name": names[1]}, follow_redirects=True)
+    assert "Restored 1 attempts" in r.get_data(as_text=True)
+    notes = client.get("/notes").get_data(as_text=True)
+    assert "first note" in notes and "second" not in notes
+    assert any(p.name.startswith("before-restore-") for p in bdir.iterdir())
+
+
+def test_restore_upload_and_bad_file(env):
+    import io
+    client, _, _ = env
+    log(client, "t1-easy", "alone", note="keep me")
+    data = client.get("/export.json").data
+    r = client.post("/restore", data={"file": (io.BytesIO(b"not a backup"), "x.json")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert "Nothing was changed" in r.get_data(as_text=True)
+    r = client.post("/restore", data={"file": (io.BytesIO(data), "x.json")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert "Restored 1 attempts" in r.get_data(as_text=True)
+    assert client.post("/restore", data={"name": "../p.db"}).status_code == 404

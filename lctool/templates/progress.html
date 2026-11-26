@@ -33,6 +33,11 @@
     <div class="kpi-sub">{{ rs.successes }} of {{ rs.attempts }} re-solved cold</div>
   </div>
   <div class="kpi">
+    <div class="kpi-label">Practice streak</div>
+    <div class="kpi-value">{{ streak.current }}</div>
+    <div class="kpi-sub">days in a row · best {{ streak.longest }} · {{ streak.days }} days practiced</div>
+  </div>
+  <div class="kpi">
     <div class="kpi-label">Pattern recognition</div>
     <div class="kpi-value">{{ ps.accuracy|pct }}</div>
     <div class="kpi-sub">{% if ps.guesses %}{{ ps.correct }} of {{ ps.guesses }} named right in mixed sessions{% else %}from weekly mixed sessions (none yet){% endif %}</div>

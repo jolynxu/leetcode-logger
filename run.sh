@@ -4,6 +4,7 @@
 #   ./run.sh test       run the unit tests
 #   ./run.sh check      validate data files and print a summary
 #   ./run.sh set K V    change a setting
+#   ./run.sh backup     save a backup; ./run.sh restore FILE to restore one
 set -euo pipefail
 cd "$(dirname "$0")"
 

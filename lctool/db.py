@@ -175,6 +175,19 @@ def set_setting(conn: sqlite3.Connection, key: str, value: Any) -> None:
         )
 
 
+def delete_setting(conn: sqlite3.Connection, key: str) -> None:
+    with conn:
+        conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+
+
+def all_settings(conn: sqlite3.Connection) -> dict[str, Any]:
+    return {r["key"]: json.loads(r["value"]) for r in conn.execute("SELECT key, value FROM settings ORDER BY key")}
+
+
+def schema_version(conn: sqlite3.Connection) -> int:
+    return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
 # ---- mixed sessions ----------------------------------------------------------
 
 @dataclass(frozen=True)

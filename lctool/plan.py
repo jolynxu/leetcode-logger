@@ -8,10 +8,31 @@ includes it.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Collection, Iterable
 
 from .catalog import DIFFICULTY_RANK, Catalog, Phase, Plan, Problem
+
+
+HARDS_MODES = ("defer", "include", "off")
+
+
+def with_overrides(plan: Plan, topic_order: Iterable[str] | None = None, hards: str | None = None) -> Plan:
+    """The plan with your Settings applied on top of data/plans.json.
+
+    topic_order: replaces the plan's order (topics left out still come last).
+    hards: "defer" (separate pool, offered in phases with offer_hards),
+           "include" (queued after each topic's Mediums), or
+           "off" (deferred and never offered). None keeps the plan's value.
+    """
+    if topic_order is not None:
+        plan = replace(plan, topic_order=tuple(dict.fromkeys(topic_order)))
+    if hards == "off":
+        plan = replace(plan, hards="defer",
+                       phases=tuple(replace(ph, offer_hards=False) for ph in plan.phases))
+    elif hards in ("defer", "include"):
+        plan = replace(plan, hards=hards)
+    return plan
 
 
 def topic_order(plan: Plan, catalog: Catalog) -> list[str]:
